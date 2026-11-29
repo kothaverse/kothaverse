@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>KothaVerse Delivery Partner Scanner</title>
+  <title>KothaVerse Delivery Partner Scanner & Order List</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -19,7 +19,7 @@
     #qr-reader video { border-radius: 16px !important; object-fit: cover; }
   </style>
 </head>
-<body class="min-h-screen pb-14">
+<body class="min-h-screen pb-16">
 
   <!-- Top App Bar -->
   <header class="sticky top-0 z-40 bg-[#17121F]/95 backdrop-blur border-b gold-border px-4 py-3.5">
@@ -28,7 +28,7 @@
         <div class="w-9 h-9 rounded-xl bg-[#352343] border border-[#C5A46D] text-[#C5A46D] flex items-center justify-center font-bold text-sm">KV</div>
         <div>
           <h1 class="text-sm font-bold text-[#C5A46D] leading-tight">KothaVerse Delivery</h1>
-          <p class="text-[11px] text-[#F1E9DF]/65">QR Scan &amp; Live Parcel Update</p>
+          <p class="text-[11px] text-[#F1E9DF]/65">Order List, Location &amp; QR Scanner</p>
         </div>
       </div>
       <button id="logout-agent-btn" onclick="logoutDeliveryAgent()" class="hidden px-3 py-1.5 rounded-xl bg-red-500/15 border border-red-400/35 text-red-300 text-xs font-semibold">
@@ -47,7 +47,7 @@
       <div>
         <span class="text-[11px] uppercase tracking-widest text-[#C5A46D] font-mono-en">Delivery Staff Access</span>
         <h2 class="text-xl font-bold mt-1">ডেলিভারি পার্টনার লগইন</h2>
-        <p class="text-xs text-[#F1E9DF]/70 mt-1">পার্সেলের QR স্ক্যান ও ডেলিভারি স্ট্যাটাস আপডেট করতে আপনার নাম ও Staff PIN দিন।</p>
+        <p class="text-xs text-[#F1E9DF]/70 mt-1">আপনার নাম ও Staff PIN দিলেই সব ডেলিভারি অর্ডার লিস্ট, ঠিকানা, ফোন নম্বর ও QR স্ক্যানার খুলে যাবে।</p>
       </div>
 
       <form onsubmit="handleAgentLogin(event)" class="space-y-3.5 text-sm">
@@ -56,16 +56,16 @@
           <input id="agent-name-input" required placeholder="যেমন: সুমন দাস" class="w-full px-4 py-3 rounded-xl bg-[#130E1A] border gold-border text-[#F1E9DF] focus:outline-none focus:border-[#C5A46D]" />
         </div>
         <div>
-          <label class="block text-xs text-[#F1E9DF]/75 mb-1">4-Digit Delivery Staff PIN*</label>
+          <label class="block text-xs text-[#F1E9DF]/75 mb-1">Delivery Staff PIN*</label>
           <input id="agent-pin-input" required type="password" inputmode="numeric" maxlength="8" placeholder="••••" class="w-full px-4 py-3 rounded-xl bg-[#130E1A] border gold-border text-[#F1E9DF] font-mono-en tracking-widest text-lg focus:outline-none focus:border-[#C5A46D]" />
         </div>
-        <button type="submit" class="w-full py-3.5 rounded-xl bg-[#C5A46D] text-[#17121F] font-bold text-sm shadow-lg active:scale-[0.99] transition">
-          স্ক্যানার চালু করুন →
+        <button id="agent-login-btn" type="submit" class="w-full py-3.5 rounded-xl bg-[#C5A46D] text-[#17121F] font-bold text-sm shadow-lg active:scale-[0.99] transition">
+          অর্ডার লিস্ট ও স্ক্যানার খুলুন →
         </button>
       </form>
     </section>
 
-    <!-- SCREEN 2: QR SCANNER + ORDER ACTION PANEL -->
+    <!-- SCREEN 2: WORKSPACE (ORDER LIST + QR SCANNER + ACTION PANEL) -->
     <section id="scanner-workspace" class="hidden space-y-5">
 
       <!-- Active Agent Badge -->
@@ -74,38 +74,20 @@
           <span class="text-[#F1E9DF]/65">ডেলিভারি এজেন্ট:</span>
           <strong id="active-agent-label" class="text-[#C5A46D] ml-1"></strong>
         </div>
-        <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 text-[10px] font-bold">ACTIVE</span>
+        <button type="button" onclick="fetchAllOrdersForAgent(true)" class="px-2.5 py-1 rounded-lg bg-[#130E1A] border gold-border text-[#C5A46D] text-[11px] font-semibold">
+          ↻ রিফ্রেশ
+        </button>
       </div>
 
-      <!-- Camera QR Scanner Box -->
-      <div class="p-4 rounded-3xl bg-[#1C1526] border gold-border space-y-3">
-        <div class="flex items-center justify-between">
-          <h3 class="text-sm font-bold text-[#C5A46D]">পার্সেল QR স্ক্যানার</h3>
-          <button id="toggle-cam-btn" type="button" onclick="toggleQrCamera()" class="px-3.5 py-1.5 rounded-xl bg-[#C5A46D] text-[#17121F] font-bold text-xs">
-            ক্যামেরা চালু করুন
-          </button>
-        </div>
-
-        <div id="qr-reader" class="w-full overflow-hidden rounded-2xl bg-black/50"></div>
-
-        <!-- Manual Order Code Input -->
-        <div class="flex gap-2 pt-1">
-          <input id="manual-order-input" placeholder="অর্ডার কোড (যেমন: KVP-261130-XXXX)" class="flex-1 px-3.5 py-2.5 rounded-xl bg-[#130E1A] border gold-border text-xs font-mono-en uppercase text-[#F1E9DF]" />
-          <button type="button" onclick="loadOrderByCode(document.getElementById('manual-order-input').value)" class="px-4 py-2.5 rounded-xl bg-[#352343] border border-[#C5A46D]/45 text-[#C5A46D] font-bold text-xs">
-            খুঁজুন
-          </button>
-        </div>
-      </div>
-
-      <!-- Loaded Parcel Details & One-Tap Delivery Actions -->
-      <div id="parcel-detail-card" class="hidden p-5 rounded-3xl bg-[#1C1526] border border-[#C5A46D]/45 space-y-4 shadow-2xl">
+      <!-- Selected Parcel Details & One-Tap Delivery Actions -->
+      <div id="parcel-detail-card" class="hidden p-5 rounded-3xl bg-[#1C1526] border-2 border-[#C5A46D]/60 space-y-4 shadow-2xl">
         <div class="flex items-start justify-between gap-2 border-b gold-border pb-3">
           <div>
             <div id="ord-code-display" class="text-sm font-mono-en font-extrabold text-[#C5A46D]"></div>
             <div id="ord-status-badge" class="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-200 border border-amber-400/35"></div>
           </div>
-          <button type="button" onclick="startQrCamera()" class="px-3 py-1.5 rounded-xl bg-[#352343] text-[#C5A46D] text-xs font-semibold">
-            পরের পার্সেল স্ক্যান
+          <button type="button" onclick="closeSelectedParcelCard()" class="px-3 py-1.5 rounded-xl bg-[#352343] text-[#F1E9DF]/80 text-xs font-semibold">
+            ✕ বন্ধ করুন
           </button>
         </div>
 
@@ -158,19 +140,79 @@
         </div>
       </div>
 
+      <!-- ALL ORDERS & LOCATION LIST (SHOWN IMMEDIATELY AFTER PIN) -->
+      <div class="p-4 rounded-3xl bg-[#1C1526] border gold-border space-y-3.5">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-bold text-[#C5A46D]">সকল ডেলিভারি অর্ডার লিস্ট</h3>
+            <p class="text-[11px] text-[#F1E9DF]/65">গ্রাহকের ঠিকানা, PIN ও ফোন নম্বর দেখুন এবং আপডেট করুন</p>
+          </div>
+          <span id="orders-total-badge" class="px-2.5 py-1 rounded-xl bg-[#352343] text-[#C5A46D] font-mono-en font-bold text-xs">0</span>
+        </div>
+
+        <!-- Filter Tabs -->
+        <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+          <button type="button" id="flt-pending" onclick="setOrderListFilter('pending')" class="py-2 px-2 rounded-xl font-bold bg-[#C5A46D] text-[#17121F]">
+            বাকি ডেলিভারি
+          </button>
+          <button type="button" id="flt-ofd" onclick="setOrderListFilter('ofd')" class="py-2 px-2 rounded-xl font-semibold bg-[#130E1A] border gold-border text-[#F1E9DF]/80">
+            আজকের পথে
+          </button>
+          <button type="button" id="flt-delivered" onclick="setOrderListFilter('delivered')" class="py-2 px-2 rounded-xl font-semibold bg-[#130E1A] border gold-border text-[#F1E9DF]/80">
+            সম্পন্ন
+          </button>
+        </div>
+
+        <!-- Quick Search by PIN / Name / Phone / Order ID -->
+        <input id="order-search-input" oninput="renderAgentOrdersList()" placeholder="🔍 PIN Code, গ্রাহকের নাম, ফোন বা অর্ডার ID খুঁজুন..."
+          class="w-full px-3.5 py-2.5 rounded-xl bg-[#130E1A] border gold-border text-xs text-[#F1E9DF] focus:outline-none focus:border-[#C5A46D]" />
+
+        <!-- Orders Container -->
+        <div id="agent-orders-list-box" class="space-y-3">
+          <div class="py-6 text-center text-xs text-[#F1E9DF]/60">অর্ডার তালিকা লোড হচ্ছে...</div>
+        </div>
+      </div>
+
+      <!-- Camera QR Scanner Box (Optional Quick Scan) -->
+      <div class="p-4 rounded-3xl bg-[#1C1526] border gold-border space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-[#C5A46D]">পার্সেল QR স্ক্যানার</h3>
+            <p class="text-[11px] text-[#F1E9DF]/60">পার্সেল স্টিকার স্ক্যান করে সরাসরি খুলুন</p>
+          </div>
+          <button id="toggle-cam-btn" type="button" onclick="toggleQrCamera()" class="px-3.5 py-1.5 rounded-xl bg-[#C5A46D] text-[#17121F] font-bold text-xs">
+            ক্যামেরা চালু করুন
+          </button>
+        </div>
+
+        <div id="qr-reader" class="w-full overflow-hidden rounded-2xl bg-black/50"></div>
+
+        <div class="flex gap-2 pt-1">
+          <input id="manual-order-input" placeholder="অর্ডার কোড (যেমন: KVP-261130-XXXX)" class="flex-1 px-3.5 py-2.5 rounded-xl bg-[#130E1A] border gold-border text-xs font-mono-en uppercase text-[#F1E9DF]" />
+          <button type="button" onclick="loadOrderByCode(document.getElementById('manual-order-input').value)" class="px-4 py-2.5 rounded-xl bg-[#352343] border border-[#C5A46D]/45 text-[#C5A46D] font-bold text-xs">
+            খুঁজুন
+          </button>
+        </div>
+      </div>
+
     </section>
   </main>
 
   <script>
-    // ====== TOMAR SUPABASE URL & ANON KEY EKHANE BOSAO (script.js-er motoi) ======
     const SUPABASE_URL = 'https://npqqmocpmamexhkcgmyc.supabase.co';
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_szSUcdBKHz20ZOl3TnRPYw_rYnGYJ66';
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
     let agentSession = { name: '', pin: '' };
+    let allOrdersList = [];
     let currentOrder = null;
+    let activeListFilter = 'pending'; // 'pending' | 'ofd' | 'delivered'
     let html5Qr = null;
     let isScanning = false;
+
+    function esc(str) {
+      return String(str ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
 
     function showDeliveryToast(msg, type = 'success') {
       const box = document.getElementById('toast-box');
@@ -186,7 +228,6 @@
 
     function extractOrderCodeFromQr(decodedText) {
       const raw = String(decodedText || '').trim();
-      // Case 1: URL format (e.g. https://.../delivery.html?order=KVP-261130-XXXX)
       try {
         if (raw.startsWith('http://') || raw.startsWith('https://')) {
           const u = new URL(raw);
@@ -194,21 +235,33 @@
           if (qOrder) return qOrder.trim().toUpperCase();
         }
       } catch {}
-      // Case 2: Pipe format (e.g. KV|KVP-261130-XXXX|PIN:721127...)
       if (raw.startsWith('KV|')) {
         return (raw.split('|')[1] || '').trim().toUpperCase();
       }
-      // Case 3: Direct Order Code
       return raw.toUpperCase();
     }
 
-    function handleAgentLogin(e) {
+    async function handleAgentLogin(e) {
       e.preventDefault();
+      const btn = document.getElementById('agent-login-btn');
       const name = document.getElementById('agent-name-input').value.trim();
       const pin = document.getElementById('agent-pin-input').value.trim();
       if (!name || !pin) return;
 
+      btn.disabled = true;
+      btn.textContent = 'PIN যাচাই হচ্ছে...';
+
       agentSession = { name, pin };
+      const ok = await fetchAllOrdersForAgent(false);
+
+      btn.disabled = false;
+      btn.textContent = 'অর্ডার লিস্ট ও স্ক্যানার খুলুন →';
+
+      if (!ok) {
+        agentSession = { name: '', pin: '' };
+        return;
+      }
+
       localStorage.setItem('kv_delivery_agent_v1', JSON.stringify(agentSession));
       activateWorkspace();
     }
@@ -217,23 +270,162 @@
       stopQrCamera();
       localStorage.removeItem('kv_delivery_agent_v1');
       agentSession = { name: '', pin: '' };
+      allOrdersList = [];
+      currentOrder = null;
+      document.getElementById('parcel-detail-card').classList.add('hidden');
       document.getElementById('scanner-workspace').classList.add('hidden');
       document.getElementById('logout-agent-btn').classList.add('hidden');
       document.getElementById('agent-login-card').classList.remove('hidden');
     }
 
-    function activateWorkspace() {
+    async function activateWorkspace() {
       document.getElementById('agent-login-card').classList.add('hidden');
       document.getElementById('scanner-workspace').classList.remove('hidden');
       document.getElementById('logout-agent-btn').classList.remove('hidden');
       document.getElementById('active-agent-label').textContent = agentSession.name;
 
-      // URL-e ?order=KVP-... thakle direct load korbe, noyto camera khulbe
+      if (allOrdersList.length === 0) {
+        const ok = await fetchAllOrdersForAgent(false);
+        if (!ok) return;
+      }
+
       const urlOrder = new URLSearchParams(window.location.search).get('order');
       if (urlOrder) {
         loadOrderByCode(urlOrder);
+      }
+    }
+
+    async function fetchAllOrdersForAgent(showToastMsg = false) {
+      const { data, error } = await sb.rpc('get_all_orders_for_delivery_agent', {
+        p_pin: agentSession.pin
+      });
+
+      if (error) {
+        showDeliveryToast(error.message || 'PIN সঠিক নয় বা অর্ডার লোড হয়নি।', 'error');
+        if (String(error.message || '').includes('PIN')) {
+          logoutDeliveryAgent();
+        }
+        return false;
+      }
+
+      allOrdersList = Array.isArray(data) ? data : [];
+      renderAgentOrdersList();
+
+      if (currentOrder) {
+        const updated = allOrdersList.find((o) => o.order_code === currentOrder.order_code);
+        if (updated) {
+          currentOrder = updated;
+          renderParcelCard(updated, false);
+        }
+      }
+
+      if (showToastMsg) showDeliveryToast('অর্ডার তালিকা আপডেট হয়েছে!', 'success');
+      return true;
+    }
+
+    function setOrderListFilter(filterKey) {
+      activeListFilter = filterKey;
+      ['pending', 'ofd', 'delivered'].forEach((k) => {
+        const btn = document.getElementById(`flt-${k}`);
+        if (!btn) return;
+        if (k === filterKey) {
+          btn.className = 'py-2 px-2 rounded-xl font-bold bg-[#C5A46D] text-[#17121F]';
+        } else {
+          btn.className = 'py-2 px-2 rounded-xl font-semibold bg-[#130E1A] border gold-border text-[#F1E9DF]/80';
+        }
+      });
+      renderAgentOrdersList();
+    }
+
+    function renderAgentOrdersList() {
+      const box = document.getElementById('agent-orders-list-box');
+      const totalBadge = document.getElementById('orders-total-badge');
+      const q = (document.getElementById('order-search-input')?.value || '').trim().toLowerCase();
+
+      const filtered = allOrdersList.filter((o) => {
+        if (activeListFilter === 'pending' && o.delivery_status === 'delivered') return false;
+        if (activeListFilter === 'ofd' && o.delivery_status !== 'out_for_delivery') return false;
+        if (activeListFilter === 'delivered' && o.delivery_status !== 'delivered') return false;
+
+        if (!q) return true;
+        const hay = `${o.order_code} ${o.buyer_name} ${o.phone} ${o.pincode} ${o.city} ${o.address_line}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+      totalBadge.textContent = filtered.length;
+
+      if (filtered.length === 0) {
+        box.innerHTML = `<div class="p-6 rounded-2xl bg-[#130E1A] border gold-border text-center text-xs text-[#F1E9DF]/60">এই তালিকায় কোনো অর্ডার নেই।</div>`;
+        return;
+      }
+
+      const statusLabels = {
+        placed: { txt: 'PLACED', cls: 'bg-white/10 text-white/80' },
+        confirmed: { txt: 'CONFIRMED', cls: 'bg-sky-500/20 text-sky-300' },
+        packed: { txt: 'PACKED', cls: 'bg-indigo-500/20 text-indigo-300' },
+        shipped: { txt: 'IN TRANSIT', cls: 'bg-cyan-500/20 text-cyan-300' },
+        out_for_delivery: { txt: 'OUT FOR DELIVERY', cls: 'bg-amber-500/25 text-amber-200' },
+        delivered: { txt: 'DELIVERED', cls: 'bg-emerald-500/20 text-emerald-300' }
+      };
+
+      box.innerHTML = filtered.map((ord) => {
+        const st = statusLabels[ord.delivery_status] || { txt: String(ord.delivery_status || '').toUpperCase(), cls: 'bg-[#352343] text-[#C5A46D]' };
+        const cleanPhone = String(ord.phone || '').replace(/\D/g, '').slice(-10);
+        const fullAddr = `${ord.address_line}, ${ord.city}, ${ord.state} - ${ord.pincode}`;
+        const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr)}`;
+        const isCodDue = ord.payment_method === 'COD' && ord.payment_status !== 'cod_paid';
+        const items = Array.isArray(ord.items) ? ord.items : [];
+        const itemsText = items.length ? items.map((i) => `${i.title} ×${i.quantity}`).join(', ') : `${ord.quantity} টি আইটেম`;
+
+        return `
+          <div class="p-4 rounded-2xl bg-[#130E1A] border gold-border space-y-3">
+            <!-- Header: Order Code + Status + COD/Prepaid -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="font-mono-en font-extrabold text-xs text-[#C5A46D]">#${esc(ord.order_code)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${st.cls}">${st.txt}</span>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-lg text-[11px] font-bold ${isCodDue ? 'bg-amber-500 text-[#17121F]' : 'bg-emerald-500/20 text-emerald-300'}">
+                ${isCodDue ? `💵 COD ₹${ord.total_amount}` : `✓ Prepaid ₹${ord.total_amount}`}
+              </span>
+            </div>
+
+            <!-- Customer Name, Phone & Location -->
+            <div class="space-y-1 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <strong class="text-sm text-white">${esc(ord.buyer_name)}</strong>
+                <span class="font-mono-en text-[#C5A46D] font-semibold">+91 ${esc(cleanPhone)}</span>
+              </div>
+              <p class="text-[#F1E9DF]/85 leading-relaxed">
+                📍 ${esc(fullAddr)}${ord.landmark ? ` <span class="text-[#F1E9DF]/60">(${esc(ord.landmark)})</span>` : ''}
+              </p>
+              <div class="text-[11px] text-[#F1E9DF]/60 truncate">📦 ${esc(itemsText)}</div>
+            </div>
+
+            <!-- Action Buttons: Direct Call + Map + Open/Update -->
+            <div class="grid grid-cols-12 gap-2 pt-1 text-xs">
+              <a href="tel:+91${esc(cleanPhone)}" class="col-span-4 py-2 rounded-xl bg-emerald-600 text-white font-bold text-center">
+                📞 কল
+              </a>
+              <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="col-span-4 py-2 rounded-xl bg-[#352343] border border-[#C5A46D]/35 text-[#C5A46D] font-bold text-center">
+                📍 ম্যাপ
+              </a>
+              <button type="button" onclick="selectOrderFromList('${esc(ord.order_code)}')" class="col-span-4 py-2 rounded-xl bg-[#C5A46D] text-[#17121F] font-extrabold text-center">
+                আপডেট →
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function selectOrderFromList(orderCode) {
+      const found = allOrdersList.find((o) => o.order_code === orderCode);
+      if (found) {
+        currentOrder = found;
+        renderParcelCard(found, true);
       } else {
-        startQrCamera();
+        loadOrderByCode(orderCode);
       }
     }
 
@@ -243,7 +435,7 @@
         if (!html5Qr) html5Qr = new Html5Qrcode('qr-reader');
         await html5Qr.start(
           { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 230, height: 230 } },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
           (decodedText) => {
             const code = extractOrderCodeFromQr(decodedText);
             if (code) {
@@ -295,10 +487,10 @@
       }
 
       currentOrder = data;
-      renderParcelCard(data);
+      renderParcelCard(data, true);
     }
 
-    function renderParcelCard(ord) {
+    function renderParcelCard(ord, scrollIntoView = true) {
       const card = document.getElementById('parcel-detail-card');
       card.classList.remove('hidden');
 
@@ -332,13 +524,22 @@
 
       const isFinal = ['delivered', 'cancelled'].includes(ord.delivery_status);
       document.getElementById('delivery-action-buttons').classList.toggle('hidden', isFinal);
+
+      if (scrollIntoView) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
+    function closeSelectedParcelCard() {
+      currentOrder = null;
+      document.getElementById('parcel-detail-card').classList.add('hidden');
     }
 
     async function submitDeliveryStatus(newStatus, customNote = '') {
       if (!currentOrder) return;
       const hubVal = document.getElementById('hub-location-input').value.trim();
 
-      const { data, error } = await sb.rpc('update_order_by_delivery_agent', {
+      const { error } = await sb.rpc('update_order_by_delivery_agent', {
         p_order_code: currentOrder.order_code,
         p_pin: agentSession.pin,
         p_new_status: newStatus,
@@ -354,7 +555,7 @@
 
       if (navigator.vibrate) navigator.vibrate([100, 60, 100]);
       showDeliveryToast(`সফল! অর্ডার #${currentOrder.order_code} আপডেট হয়েছে।`, 'success');
-      await loadOrderByCode(currentOrder.order_code);
+      await fetchAllOrdersForAgent(false);
     }
 
     function promptFailedAttempt() {
@@ -386,7 +587,6 @@
       );
     }
 
-    // Auto-restore saved Delivery Agent session
     window.addEventListener('DOMContentLoaded', () => {
       try {
         const saved = JSON.parse(localStorage.getItem('kv_delivery_agent_v1') || 'null');
