@@ -11913,6 +11913,202 @@ window.addEventListener('DOMContentLoaded', () => {
   setTimeout(checkKvQrListenDeepLink, 700);
 });
 
+// =========================================================================
+// ADMIN PANEL: DELIVERY STAFF PIN MANAGER & LIVE AGENT SCAN LOG UI
+// =========================================================================
+let _kvScanLogAgentFilter = 'all';
+
+function _kvExtractAgentFromHistoryEntry(entry) {
+  if (entry?.agent) return String(entry.agent);
+  const hubStr = String(entry?.hub || '');
+  const m = hubStr.match(/\[([^\]]+)\]\s*$/);
+  if (m && m[1]) return m[1].trim();
+  const byMatch = hubStr.match(/\(By ([^)]+)\)/i) || hubStr.match(/Scanned by ([^)]+)\)/i);
+  if (byMatch && byMatch[1]) return byMatch[1].trim();
+  return entry?.source === 'admin_panel' ? 'Admin' : 'System';
+}
+
+function _kvFormatScanStatusBadge(status) {
+  const map = {
+    placed: { label: 'Placed', cls: 'bg-ivory/10 text-ivory/80 border-ivory/20' },
+    confirmed: { label: 'Confirmed', cls: 'bg-sky-500/20 text-sky-200 border-sky-400/35' },
+    packed: { label: 'Packed', cls: 'bg-indigo-500/20 text-indigo-200 border-indigo-400/35' },
+    shipped: { label: 'Hub Scan / Shipped', cls: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/35' },
+    out_for_delivery: { label: 'Out for Delivery', cls: 'bg-amber-500/20 text-amber-200 border-amber-400/35' },
+    delivered: { label: 'Delivered', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35' },
+    failed_attempt: { label: 'Failed Attempt', cls: 'bg-red-500/20 text-red-200 border-red-400/35' },
+    cancelled: { label: 'Cancelled', cls: 'bg-red-600/25 text-red-200 border-red-400/40' }
+  };
+  const item = map[status] || { label: String(status || '').toUpperCase(), cls: 'bg-deepPurple text-antiqueGold border-antiqueGold/30' };
+  return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${item.cls}">${_kvEsc(item.label)}</span>`;
+}
+
+async function loadAdminDeliveryPinAndScanLogs(containerId = 'kv-admin-delivery-control-center') {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+
+  const { data: setRow } = await sb.from('store_settings').select('delivery_pin').eq('id', 1).maybeSingle();
+  const currentPin = setRow?.delivery_pin || '2026';
+  const scannerUrl = `${window.location.origin}/delivery.html`;
+  const waShareText = `নমস্কার, KothaVerse ডেলিভারি পার্টনার স্ক্যানার লিংক:\n${scannerUrl}\n\nআপনার নাম লিখুন এবং Delivery Staff PIN দিন: ${currentPin}`;
+
+  // Collect all tracking_history logs across all orders
+  const allLogs = [];
+  const agentSet = new Set();
+
+  (kvPhysicalState.adminOrders || []).forEach((ord) => {
+    const hist = Array.isArray(ord.tracking_history) ? ord.tracking_history : [];
+    hist.forEach((h) => {
+      const agentName = _kvExtractAgentFromHistoryEntry(h);
+      const isScannerAction = h.source === 'delivery_scanner' || !['System', 'Admin'].includes(agentName);
+      if (isScannerAction) agentSet.add(agentName);
+
+      allLogs.push({
+        orderId: ord.id,
+        orderCode: ord.order_code,
+        buyerName: ord.buyer_name,
+        city: ord.city,
+        pincode: ord.pincode,
+        paymentMethod: ord.payment_method,
+        totalAmount: ord.total_amount,
+        status: h.status || ord.delivery_status,
+        hub: String(h.hub || '').replace(/\s*\[[^\]]+\]\s*$/, ''),
+        agent: agentName,
+        isScannerAction,
+        at: h.at || ord.updated_at || ord.created_at
+      });
+    });
+  });
+
+  // Sort newest scan first
+  allLogs.sort((a, b) => new Date(b.at) - new Date(a.at));
+
+  const visibleLogs = _kvScanLogAgentFilter === 'all'
+    ? allLogs
+    : _kvScanLogAgentFilter === 'scanner_only'
+      ? allLogs.filter((l) => l.isScannerAction)
+      : allLogs.filter((l) => l.agent === _kvScanLogAgentFilter);
+
+  const agentList = Array.from(agentSet);
+
+  box.innerHTML = `
+    <div class="space-y-4">
+      <!-- 1. Delivery Staff PIN & Scanner Link Card -->
+      <div class="p-4 sm:p-5 rounded-2xl bg-deepPurple/35 border border-antiqueGold/30 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs">
+        <div class="space-y-1.5">
+          <div class="font-bold text-antiqueGold text-sm flex items-center gap-2">
+            <i data-lucide="key-round" class="w-4 h-4"></i> ডেলিভারি পার্টনার অ্যাক্সেস ও Staff PIN
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-ivory/80">
+            <span>স্ক্যানার URL:</span>
+            <code class="px-2 py-0.5 rounded bg-midnight border border-antiqueGold/25 text-antiqueGold font-mono">${_kvEsc(scannerUrl)}</code>
+            <button type="button" onclick="navigator.clipboard?.writeText('${_kvEsc(scannerUrl)}'); showToast('স্ক্যানার লিংক কপি হয়েছে!', 'success')"
+              class="px-2 py-0.5 rounded bg-midnight border border-antiqueGold/30 text-[11px] text-ivory hover:text-antiqueGold">কপি</button>
+          </div>
+          <p class="text-[11px] text-ivory/60">
+            বর্তমান Staff PIN: <strong class="font-mono text-emerald-300 text-sm">${_kvEsc(currentPin)}</strong> — ডেলিভারি বয় এই লিংকে নিজের নাম ও এই PIN দিলেই QR স্ক্যান করতে পারবে।
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <form onsubmit="handleAdminUpdateDeliveryPin(event, '${containerId}')" class="flex items-center gap-1.5">
+            <input id="kv-new-del-pin" type="text" inputmode="numeric" minlength="4" maxlength="8" required value="${_kvEsc(currentPin)}" placeholder="নতুন PIN"
+              class="w-28 px-3 py-2 rounded-xl bg-midnight border border-antiqueGold/35 font-mono text-ivory text-center font-bold focus:outline-none focus:border-antiqueGold" />
+            <button type="submit" class="px-3.5 py-2 rounded-xl bg-antiqueGold text-midnight font-bold hover:opacity-90 transition">PIN পরিবর্তন</button>
+          </form>
+
+          <a href="https://wa.me/?text=${encodeURIComponent(waShareText)}" target="_blank" rel="noopener noreferrer"
+            class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold inline-flex items-center gap-1.5 transition">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i> WhatsApp-e PIN পাঠান
+          </a>
+        </div>
+      </div>
+
+      <!-- 2. Live Delivery Agent Scan Log Feed -->
+      <div class="p-4 sm:p-5 rounded-2xl bg-midnight/80 border border-antiqueGold/25 space-y-3 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <i data-lucide="scan-line" class="w-4 h-4 text-antiqueGold"></i>
+            <h4 class="font-bold text-sm text-antiqueGold">ডেলিভারি এজেন্ট স্ক্যান ও স্ট্যাটাস লগ (${visibleLogs.length})</h4>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select onchange="_kvScanLogAgentFilter=this.value; loadAdminDeliveryPinAndScanLogs('${containerId}')"
+              class="px-3 py-1.5 rounded-xl bg-deepPurple/50 border border-antiqueGold/30 text-ivory text-xs">
+              <option value="all" ${_kvScanLogAgentFilter === 'all' ? 'selected' : ''}>সব লগ (Agent + Admin)</option>
+              <option value="scanner_only" ${_kvScanLogAgentFilter === 'scanner_only' ? 'selected' : ''}>শুধু Delivery Agent স্ক্যান</option>
+              ${agentList.map((ag) => `<option value="${_kvEsc(ag)}" ${_kvScanLogAgentFilter === ag ? 'selected' : ''}>এজেন্ট: ${_kvEsc(ag)}</option>`).join('')}
+            </select>
+
+            <button type="button" onclick="renderAdminPhysicalManager('kv-admin-physical-root')"
+              class="px-3 py-1.5 rounded-xl bg-deepPurple/60 border border-antiqueGold/30 text-antiqueGold hover:bg-antiqueGold hover:text-midnight font-semibold transition">
+              ↻ রিফ্রেশ
+            </button>
+          </div>
+        </div>
+
+        ${visibleLogs.length === 0 ? `
+          <div class="p-5 rounded-xl bg-deepPurple/20 border border-antiqueGold/15 text-center text-ivory/55">
+            এখনো কোনো ডেলিভারি এজেন্ট QR স্ক্যান লগ নেই। ডেলিভারি বয় <code>delivery.html</code> থেকে পার্সেল স্ক্যান করলেই এখানে লাইভ আপডেট দেখা যাবে।
+          </div>
+        ` : `
+          <div class="max-h-72 overflow-y-auto space-y-2 pr-1">
+            ${visibleLogs.slice(0, 40).map((log) => {
+              const dt = new Date(log.at).toLocaleString('bn-IN', {
+                day: '2-digit',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit'
+              });
+              return `
+                <div class="p-3 rounded-xl bg-deepPurple/25 border ${log.isScannerAction ? 'border-emerald-400/25' : 'border-antiqueGold/15'} flex flex-wrap items-center justify-between gap-2">
+                  <div class="space-y-0.5 min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-mono font-bold text-antiqueGold">#${_kvEsc(log.orderCode)}</span>
+                      ${_kvFormatScanStatusBadge(log.status)}
+                      <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold ${log.isScannerAction ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/30' : 'bg-midnight text-ivory/70 border border-ivory/15'}">
+                        👤 ${_kvEsc(log.agent)}
+                      </span>
+                      ${log.status === 'delivered' && log.paymentMethod === 'COD' ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/20 text-amber-200">💵 ₹${log.totalAmount} COD Collected</span>` : ''}
+                    </div>
+                    <div class="text-ivory/80 truncate">
+                      <strong>${_kvEsc(log.buyerName)}</strong> (${_kvEsc(log.city)} - ${_kvEsc(log.pincode)}) • <span class="text-ivory/65">${_kvEsc(log.hub)}</span>
+                    </div>
+                  </div>
+                  <div class="text-[11px] font-mono text-ivory/55 shrink-0">${dt}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </div>
+    </div>
+  `;
+
+  if (window.lucide) lucide.createIcons();
+}
+
+async function handleAdminUpdateDeliveryPin(e, containerId) {
+  e.preventDefault();
+  const newPin = (document.getElementById('kv-new-del-pin')?.value || '').trim();
+  if (newPin.length < 4) {
+    showToast('কমপক্ষে ৪ সংখ্যার PIN দিন।', 'error');
+    return;
+  }
+
+  const { error } = await sb
+    .from('store_settings')
+    .upsert({ id: 1, delivery_pin: newPin }, { onConflict: 'id' });
+
+  if (error) {
+    showToast('PIN আপডেট ত্রুটি: ' + error.message, 'error');
+    return;
+  }
+
+  showToast(`নতুন Delivery Staff PIN (${newPin}) সংরক্ষিত হয়েছে!`, 'success');
+  await loadAdminDeliveryPinAndScanLogs(containerId);
+}
+
     async function initApp() {
       applyTheme(localStorage.getItem('kv_theme') || 'dark');
       applySiteSettings();
