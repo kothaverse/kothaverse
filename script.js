@@ -11496,50 +11496,7 @@ async function downloadKvShippingLabel(orderId) {
   }
 }
 
-// =========================================================================
-// FEATURE B: PIN CODE DELIVERY ESTIMATOR & ZONE SHIPPING (WB VS INDIA)
-// =========================================================================
-const kvPinZoneState = {
-  pincode: localStorage.getItem('kv_buyer_pin_v1') || '',
-  zoneKey: 'wb', // 'wb' | 'east' | 'national'
-  zoneName: 'West Bengal (Local / State Zone)',
-  etaDays: '২-৪ কার্যদিবস',
-  extraCharge: 0,
-  locationLabel: '',
-  checked: false
-};
 
-function _kvClassifyIndianPincode(pin) {
-  const clean = String(pin || '').replace(/\D/g, '');
-  if (clean.length !== 6) return null;
-  const prefix = parseInt(clean.slice(0, 2), 10);
-
-  if (prefix >= 70 && prefix <= 74) {
-    return {
-      pincode: clean,
-      zoneKey: 'wb',
-      zoneName: 'West Bengal Zone',
-      etaDays: '২-৪ কার্যদিবস',
-      extraCharge: 0
-    };
-  }
-  if (prefix >= 75 && prefix <= 85) {
-    return {
-      pincode: clean,
-      zoneKey: 'east',
-      zoneName: 'East India Zone (Odisha / Bihar / Jharkhand / NE)',
-      etaDays: '৪-৬ কার্যদিবস',
-      extraCharge: 20
-    };
-  }
-  return {
-    pincode: clean,
-    zoneKey: 'national',
-    zoneName: 'Rest of India (National Zone)',
-    etaDays: '৫-৮ কার্যদিবস',
-    extraCharge: 40
-  };
-}
 
 // =========================================================================
 // FEATURE B: GRANULAR PIN CODE DELIVERY ESTIMATOR & 6-ZONE SHIPPING
