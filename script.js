@@ -11231,6 +11231,593 @@ async function submitKvCancelOrder(e, orderId) {
     if (btn) { btn.disabled = false; btn.textContent = 'হ্যাঁ, অর্ডার বাতিল করুন'; }
   }
 }
+// =========================================================================
+// FEATURE A: ADMIN PRINTABLE 4x6 INCH SHIPPING LABEL PDF GENERATOR
+// =========================================================================
+async function downloadKvShippingLabel(orderId) {
+  try {
+    if (!window.PDFLib) {
+      showToast('PDF লাইব্রেরি লোড হয়নি, একটু পর আবার চেষ্টা করুন।', 'error');
+      return;
+    }
+
+    let ord = (kvPhysicalState.adminOrders || []).find((o) => o.id === orderId);
+    if (!ord) {
+      const { data, error } = await sb.from('physical_orders').select('*').eq('id', orderId).maybeSingle();
+      if (error || !data) throw new Error('অর্ডার তথ্য পাওয়া যায়নি।');
+      ord = data;
+    }
+
+    showToast('4×6 Inch Shipping Label তৈরি হচ্ছে...', 'success');
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+
+    // 4 x 6 inches at 300 DPI -> 1200 x 1800 px (PDF points: 288 x 432 pt)
+    const W = 1200;
+    const H = 1800;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    const wrapLines = (text, maxW, font) => {
+      ctx.font = font;
+      const words = String(text || '').split(/\s+/);
+      const lines = [];
+      let cur = '';
+      for (const w of words) {
+        const test = cur ? `${cur} ${w}` : w;
+        if (ctx.measureText(test).width <= maxW) cur = test;
+        else {
+          if (cur) lines.push(cur);
+          cur = w;
+        }
+      }
+      if (cur) lines.push(cur);
+      return lines.length ? lines : [''];
+    };
+
+    // Crisp White Thermal Sticker Background + Bold Outer Frame
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(24, 24, W - 48, H - 48);
+
+    // 1. Top Brand & Courier Header
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(24, 24, W - 48, 165);
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 54px "Playfair Display", serif';
+    ctx.fillText('KothaVerse', 58, 102);
+
+    ctx.fillStyle = '#E5C98B';
+    ctx.font = '600 26px "Noto Serif Bengali", sans-serif';
+    ctx.fillText('কথা Verse • Hardcopy & Literary Parcel', 58, 148);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 34px "Inter", sans-serif';
+    ctx.fillText((ord.courier_name || 'STANDARD COURIER').toUpperCase(), W - 58, 96);
+
+    ctx.fillStyle = '#D1D5DB';
+    ctx.font = '600 26px "Inter", sans-serif';
+    ctx.fillText(`ORDER: #${ord.order_code}`, W - 58, 144);
+
+    // 2. Payment Mode Banner (COD vs PREPAID)
+    const isCod = ord.payment_method === 'COD';
+    ctx.fillStyle = isCod ? '#111827' : '#F3F4F6';
+    ctx.fillRect(24, 189, W - 48, 125);
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(24, 189, W - 48, 125);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = isCod ? '#FFFFFF' : '#111827';
+    ctx.font = '900 48px "Inter", sans-serif';
+    ctx.fillText(
+      isCod ? `COD — COLLECT ₹${Number(ord.total_amount || 0)}` : 'PREPAID PARCEL (DO NOT COLLECT CASH)',
+      W / 2,
+      268
+    );
+
+    // 3. DELIVER TO (Large Address + Huge PIN Code + Phone)
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#4B5563';
+    ctx.font = '800 26px "Inter", sans-serif';
+    ctx.fillText('DELIVER TO:', 58, 372);
+
+    ctx.fillStyle = '#000000';
+    ctx.font = 'bold 46px "Noto Serif Bengali", "Inter", sans-serif';
+    ctx.fillText(String(ord.buyer_name || '').slice(0, 34), 58, 432);
+
+    ctx.font = 'bold 38px "Inter", sans-serif';
+    ctx.fillText(`MOB: +91 ${ord.phone || ''}`, 58, 490);
+
+    const addrFull = [
+      ord.address_line,
+      `${ord.city || ''}, ${ord.state || ''}`,
+      ord.landmark ? `Landmark: ${ord.landmark}` : ''
+    ].filter(Boolean).join(', ');
+
+    const addrLines = wrapLines(addrFull, W - 120, '600 32px "Noto Serif Bengali", "Inter", sans-serif');
+    let addrY = 550;
+    addrLines.slice(0, 4).forEach((ln) => {
+      ctx.fillText(ln, 58, addrY);
+      addrY += 44;
+    });
+
+    // Huge Highlighted PIN CODE Box
+    const pinBoxY = 755;
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(54, pinBoxY, W - 108, 130);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.font = '800 32px "Inter", sans-serif';
+    ctx.fillText('DESTINATION PIN:', 84, pinBoxY + 78);
+
+    ctx.textAlign = 'right';
+    ctx.font = '900 78px "Inter", monospace';
+    ctx.fillText(String(ord.pincode || '000000'), W - 84, pinBoxY + 92);
+
+    // 4. Middle Section: Order QR Code + Tracking & Item Summary
+    const midY = 920;
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(24, midY);
+    ctx.lineTo(W - 24, midY);
+    ctx.stroke();
+
+    // Generate Scannable Order QR via QRious
+    const qrCanvas = document.createElement('canvas');
+    const qrPayload = `KV|${ord.order_code}|PIN:${ord.pincode}|PH:${ord.phone}|${ord.payment_method}:Rs.${ord.total_amount}`;
+    if (window.QRious) {
+      new window.QRious({
+        element: qrCanvas,
+        value: qrPayload,
+        size: 310,
+        level: 'M',
+        foreground: '#111827',
+        background: '#FFFFFF'
+      });
+      ctx.drawImage(qrCanvas, 58, midY + 34, 310, 310);
+    }
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#111827';
+    ctx.font = '800 28px "Inter", sans-serif';
+    ctx.fillText('SHIPMENT DETAILS', 405, midY + 68);
+
+    ctx.font = '600 26px "Inter", sans-serif';
+    ctx.fillStyle = '#374151';
+    ctx.fillText(`AWB / Tracking: ${ord.tracking_number || 'PENDING'}`, 405, midY + 116);
+    ctx.fillText(`Total Qty: ${ord.quantity || 1} Item(s)`, 405, midY + 160);
+    ctx.fillText(`Date: ${new Date(ord.created_at).toLocaleDateString('en-IN')}`, 405, midY + 204);
+
+    const itemsList = Array.isArray(ord.items) && ord.items.length > 0
+      ? ord.items
+      : [{ title: ord.product_title, quantity: ord.quantity }];
+    const itemSummary = itemsList.map((i) => `${i.title} (×${i.quantity})`).join(', ');
+    const itemLines = wrapLines(`Items: ${itemSummary}`, W - 455, '600 24px "Noto Serif Bengali", "Inter", sans-serif');
+    itemLines.slice(0, 3).forEach((ln, idx) => {
+      ctx.fillText(ln, 405, midY + 252 + idx * 34);
+    });
+
+    // 5. Bottom Return Address Box
+    const retY = 1320;
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(24, retY);
+    ctx.lineTo(W - 24, retY);
+    ctx.stroke();
+
+    ctx.fillStyle = '#F9FAFB';
+    ctx.fillRect(28, retY + 4, W - 56, H - retY - 32);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#111827';
+    ctx.font = '800 26px "Inter", sans-serif';
+    ctx.fillText('IF UNDELIVERED, PLEASE RETURN TO:', 58, retY + 58);
+
+    const returnAddr = state?.storeSettings?.return_address
+      || 'KothaVerse Dispatch Desk, Garbeta, Paschim Medinipur, West Bengal - 721127, India';
+    const retLines = wrapLines(returnAddr, W - 120, '600 28px "Inter", sans-serif');
+    retLines.slice(0, 3).forEach((ln, idx) => {
+      ctx.fillText(ln, 58, retY + 110 + idx * 40);
+    });
+
+    ctx.fillStyle = '#4B5563';
+    ctx.font = '600 24px "Inter", sans-serif';
+    ctx.fillText('Portal: aamaderkothaverse.vercel.app   |   Handle With Care — Books & Print', 58, H - 64);
+
+    // Embed into 4x6 inch PDF (288 x 432 pt)
+    const pngData = canvas.toDataURL('image/png');
+    const pdfDoc = await window.PDFLib.PDFDocument.create();
+    const page = pdfDoc.addPage([288, 432]);
+    const pngImg = await pdfDoc.embedPng(pngData);
+    page.drawImage(pngImg, { x: 0, y: 0, width: 288, height: 432 });
+
+    const pdfBytes = await pdfDoc.save();
+    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `KothaVerse_Label_4x6_${ord.order_code}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (err) {
+    console.error('Shipping label error:', err);
+    showToast('Shipping label error: ' + (err?.message || err), 'error');
+  }
+}
+
+// =========================================================================
+// FEATURE B: PIN CODE DELIVERY ESTIMATOR & ZONE SHIPPING (WB VS INDIA)
+// =========================================================================
+const kvPinZoneState = {
+  pincode: localStorage.getItem('kv_buyer_pin_v1') || '',
+  zoneKey: 'wb', // 'wb' | 'east' | 'national'
+  zoneName: 'West Bengal (Local / State Zone)',
+  etaDays: '২-৪ কার্যদিবস',
+  extraCharge: 0,
+  locationLabel: '',
+  checked: false
+};
+
+function _kvClassifyIndianPincode(pin) {
+  const clean = String(pin || '').replace(/\D/g, '');
+  if (clean.length !== 6) return null;
+  const prefix = parseInt(clean.slice(0, 2), 10);
+
+  if (prefix >= 70 && prefix <= 74) {
+    return {
+      pincode: clean,
+      zoneKey: 'wb',
+      zoneName: 'West Bengal Zone',
+      etaDays: '২-৪ কার্যদিবস',
+      extraCharge: 0
+    };
+  }
+  if (prefix >= 75 && prefix <= 85) {
+    return {
+      pincode: clean,
+      zoneKey: 'east',
+      zoneName: 'East India Zone (Odisha / Bihar / Jharkhand / NE)',
+      etaDays: '৪-৬ কার্যদিবস',
+      extraCharge: 20
+    };
+  }
+  return {
+    pincode: clean,
+    zoneKey: 'national',
+    zoneName: 'Rest of India (National Zone)',
+    etaDays: '৫-৮ কার্যদিবস',
+    extraCharge: 40
+  };
+}
+
+async function checkKvDeliveryPincode(rawPin, containerId = 'kv-physical-store-root', refreshCartModal = false) {
+  const clean = String(rawPin || '').replace(/\D/g, '').slice(0, 6);
+  const info = _kvClassifyIndianPincode(clean);
+  if (!info) {
+    showToast('সঠিক ৬ সংখ্যার ভারতীয় PIN Code লিখুন।', 'error');
+    return;
+  }
+
+  Object.assign(kvPinZoneState, info, { checked: true, locationLabel: '' });
+  try { localStorage.setItem('kv_buyer_pin_v1', clean); } catch {}
+
+  // Try resolving exact Post Office / District name from India Post API
+  try {
+    const res = await fetch(`https://api.postalpincode.in/pincode/${clean}`);
+    if (res.ok) {
+      const json = await res.json();
+      const po = json?.[0]?.PostOffice?.[0];
+      if (po?.District && po?.State) {
+        kvPinZoneState.locationLabel = `${po.District}, ${po.State}`;
+      }
+    }
+  } catch {}
+
+  if (document.getElementById(containerId)) {
+    renderPhysicalStoreSection(containerId, true);
+  }
+  if (refreshCartModal) {
+    openKvCartModal(kvPhysicalState.cartStep);
+  }
+}
+
+// =========================================================================
+// FEATURE C: SCAN-TO-LISTEN QR POEM CARD (GOLD-FRAMED POSTER + DEEP LINK)
+// =========================================================================
+let _kvLastPosterDataUrl = '';
+let _kvLastPosterFilename = 'KothaVerse_QR_Poster.png';
+
+function _kvFindPoemOrRecitation(type, id) {
+  if (type === 'recitation') {
+    const rec = (state.recitations || []).find((r) => String(r.id) === String(id));
+    if (rec) {
+      return {
+        type: 'recitation',
+        id: rec.id,
+        title: rec.title,
+        poet: rec.poet_name || '',
+        reciter: rec.reciter_name || 'KothaVerse কণ্ঠ',
+        excerpt: rec.transcript || '',
+        audioUrl: rec.audio_url || '',
+        coverUrl: rec.cover_image_url || ''
+      };
+    }
+  }
+
+  const poem = (state.poems || []).find((p) => String(p.id) === String(id));
+  if (poem) {
+    return {
+      type: 'poem',
+      id: poem.id,
+      title: poem.title,
+      poet: poem.poet_name || 'KothaVerse',
+      reciter: poem.reciter_name || (poem.audio_url ? 'KothaVerse আবৃত্তি' : ''),
+      excerpt: poem.body || '',
+      audioUrl: poem.audio_url || '',
+      coverUrl: poem.cover_image_url || ''
+    };
+  }
+  return null;
+}
+
+async function openKvQrPoemPosterModal(type = 'poem', id = '') {
+  const item = _kvFindPoemOrRecitation(type, id);
+  if (!item) {
+    showToast('কবিতা বা আবৃত্তির তথ্য পাওয়া যায়নি।', 'error');
+    return;
+  }
+
+  let modal = document.getElementById('kv-qr-poster-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'kv-qr-poster-modal';
+    modal.className = 'fixed inset-0 z-[115] bg-black/85 backdrop-blur-md hidden items-center justify-center p-4 overflow-y-auto';
+    document.body.appendChild(modal);
+  }
+
+  modal.innerHTML = `
+    <div class="w-full max-w-lg rounded-3xl bg-midnight border border-antiqueGold/45 shadow-card p-5 sm:p-6 font-bengali my-auto fade-in space-y-4">
+      <div class="flex items-center justify-between gap-3 border-b border-antiqueGold/20 pb-3">
+        <div>
+          <h3 class="text-base sm:text-lg font-bold text-antiqueGold flex items-center gap-2">
+            <i data-lucide="qr-code" class="w-5 h-5"></i> Scan-to-Listen QR পোস্টার
+          </h3>
+          <p class="text-[11px] text-ivory/65">বইমেলা, কলেজ ফেস্ট বা সোশ্যাল মিডিয়ায় শেয়ার করার জন্য প্রস্তুত।</p>
+        </div>
+        <button type="button" onclick="closeKvQrPoemPosterModal()" class="p-1.5 rounded-xl bg-deepPurple/60 text-ivory hover:text-antiqueGold">✕</button>
+      </div>
+
+      <div class="flex justify-center bg-black/40 p-3 rounded-2xl border border-antiqueGold/20">
+        <img id="kv-qr-poster-preview" alt="QR Poem Poster" class="max-h-[58vh] w-auto rounded-xl shadow-2xl border border-antiqueGold/40" />
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+        <button type="button" onclick="copyTextToClipboard(window.location.origin + window.location.pathname + '?listen=${item.type}:${item.id}')"
+          class="px-4 py-2.5 rounded-xl bg-deepPurple/60 border border-antiqueGold/35 text-antiqueGold text-xs font-semibold hover:bg-deepPurple transition">
+          লিংক কপি করুন
+        </button>
+        <button type="button" onclick="downloadKvQrPosterPng()"
+          class="flex-1 py-2.5 px-5 rounded-xl bg-antiqueGold text-midnight font-bold text-xs shadow-gold hover:opacity-90 transition inline-flex items-center justify-center gap-1.5">
+          <i data-lucide="download" class="w-4 h-4"></i> HD পোস্টার ডাউনলোড (PNG)
+        </button>
+      </div>
+    </div>
+  `;
+
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  if (window.lucide) lucide.createIcons();
+
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+
+  // Render High-Res 1080 x 1520 Gold-Framed Poster Canvas
+  const W = 1080;
+  const H = 1520;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  // Deep Midnight-Purple Radial Background
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, '#17121F');
+  grad.addColorStop(0.5, '#2B1B38');
+  grad.addColorStop(1, '#130E1A');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Ornate Double Gold Border
+  ctx.strokeStyle = '#C5A46D';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(42, 42, W - 84, H - 84);
+
+  ctx.strokeStyle = 'rgba(197, 164, 109, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(58, 58, W - 116, H - 116);
+
+  // Corner Gold Diamonds
+  [[42, 42], [W - 42, 42], [42, H - 42], [W - 42, H - 42]].forEach(([cx, cy]) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = '#C5A46D';
+    ctx.fillRect(-10, -10, 20, 20);
+    ctx.restore();
+  });
+
+  // Top Brand Header
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#C5A46D';
+  ctx.font = '700 44px "Playfair Display", serif';
+  ctx.fillText('KothaVerse', W / 2, 138);
+
+  ctx.fillStyle = 'rgba(241, 233, 223, 0.78)';
+  ctx.font = '500 24px "Noto Serif Bengali", serif';
+  ctx.fillText('কথা Verse • শব্দের পরিপাটে, মনের আলাপন', W / 2, 180);
+
+  // Divider Line
+  ctx.strokeStyle = 'rgba(197, 164, 109, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(260, 212);
+  ctx.lineTo(W - 260, 212);
+  ctx.stroke();
+
+  // Poem / Recitation Title & Author
+  ctx.fillStyle = '#F1E9DF';
+  ctx.font = '700 54px "Noto Serif Bengali", serif';
+  ctx.fillText(String(item.title || '').slice(0, 28), W / 2, 296);
+
+  ctx.fillStyle = '#C5A46D';
+  ctx.font = '600 30px "Noto Serif Bengali", serif';
+  const creditLine = item.reciter
+    ? `কলমে: ${item.poet}  •  কণ্ঠে: ${item.reciter}`
+    : `কলমে: ${item.poet}`;
+  ctx.fillText(creditLine.slice(0, 48), W / 2, 352);
+
+  // Evocative Stanza Excerpt (Up to 4 lines)
+  const rawLines = String(item.excerpt || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+
+  ctx.fillStyle = 'rgba(241, 233, 223, 0.88)';
+  ctx.font = 'italic 30px "Noto Serif Bengali", serif';
+  let stanzaY = 435;
+  rawLines.forEach((line) => {
+    ctx.fillText(line.slice(0, 44), W / 2, stanzaY);
+    stanzaY += 48;
+  });
+
+  // Gold Framed QR Code Card in Center-Bottom
+  const qrBoxSize = 440;
+  const qrBoxX = (W - qrBoxSize) / 2;
+  const qrBoxY = 685;
+
+  ctx.fillStyle = '#FBF8F3';
+  ctx.beginPath();
+  ctx.roundRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 28);
+  ctx.fill();
+
+  ctx.strokeStyle = '#C5A46D';
+  ctx.lineWidth = 8;
+  ctx.stroke();
+
+  const deepUrl = `${window.location.origin}${window.location.pathname}?listen=${item.type}:${item.id}`;
+  const qrCanvas = document.createElement('canvas');
+  if (window.QRious) {
+    new window.QRious({
+      element: qrCanvas,
+      value: deepUrl,
+      size: 370,
+      level: 'H',
+      foreground: '#17121F',
+      background: '#FBF8F3'
+    });
+    ctx.drawImage(qrCanvas, qrBoxX + 35, qrBoxY + 35, 370, 370);
+  }
+
+  // Scan Call-to-Action Pill
+  ctx.fillStyle = '#C5A46D';
+  ctx.beginPath();
+  ctx.roundRect(210, 1180, W - 420, 74, 37);
+  ctx.fill();
+
+  ctx.fillStyle = '#17121F';
+  ctx.font = '700 30px "Noto Serif Bengali", sans-serif';
+  ctx.fillText(
+    item.audioUrl ? '🎧 স্ক্যান করে আবৃত্তি শুনুন' : '📖 স্ক্যান করে সম্পূর্ণ কবিতা পড়ুন',
+    W / 2,
+    1228
+  );
+
+  ctx.fillStyle = 'rgba(241, 233, 223, 0.72)';
+  ctx.font = '500 22px "Inter", sans-serif';
+  ctx.fillText('Point your phone camera at the QR code • aamaderkothaverse.vercel.app', W / 2, 1310);
+
+  ctx.fillStyle = 'rgba(197, 164, 109, 0.75)';
+  ctx.font = '600 20px "Playfair Display", serif';
+  ctx.fillText('OFFICIAL LITERARY QR POSTER • KOTHAVERSE', W / 2, 1415);
+
+  _kvLastPosterDataUrl = canvas.toDataURL('image/png');
+  _kvLastPosterFilename = `KothaVerse_QR_${String(item.title || 'Poem').replace(/[^\w\u0980-\u09FF-]+/g, '_')}.png`;
+  const previewEl = document.getElementById('kv-qr-poster-preview');
+  if (previewEl) previewEl.src = _kvLastPosterDataUrl;
+}
+
+function closeKvQrPoemPosterModal() {
+  const modal = document.getElementById('kv-qr-poster-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+function downloadKvQrPosterPng() {
+  if (!_kvLastPosterDataUrl) return;
+  const a = document.createElement('a');
+  a.href = _kvLastPosterDataUrl;
+  a.download = _kvLastPosterFilename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast('QR পোস্টার ডাউনলোড হয়েছে!', 'success');
+}
+
+// Auto-Play Deep Link Handler when someone scans a QR Poster (?listen=recitation:ID or ?listen=poem:ID)
+function checkKvQrListenDeepLink() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const target = params.get('listen');
+    if (!target || !target.includes(':')) return;
+
+    const [type, id] = target.split(':');
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      const item = _kvFindPoemOrRecitation(type, id);
+      if (item) {
+        clearInterval(timer);
+        if (type === 'poem' && typeof openPoemModal === 'function') {
+          openPoemModal(id);
+        } else if (typeof navigate === 'function') {
+          navigate('recitations');
+        }
+
+        if (item.audioUrl && window.audioEngine) {
+          audioEngine.loadAndPlay({
+            id: item.id,
+            type: item.type,
+            title: item.title,
+            subtitle: item.reciter || item.poet || 'KothaVerse',
+            cover: item.coverUrl || '',
+            url: item.audioUrl,
+            duration: 180
+          });
+          showToast(`"${item.title}" চালু হচ্ছে...`, 'success');
+        }
+      } else if (tries > 20) {
+        clearInterval(timer);
+      }
+    }, 400);
+  } catch {}
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  setTimeout(checkKvQrListenDeepLink, 700);
+});
 
     async function initApp() {
       applyTheme(localStorage.getItem('kv_theme') || 'dark');
