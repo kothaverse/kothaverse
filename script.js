@@ -9483,13 +9483,27 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
   const root = document.getElementById(containerId);
   if (!root) return;
 
-  if (!state?.user) {
-    root.innerHTML = '';
+  root.innerHTML = `<div class="py-6 text-center text-xs text-ivory/60 font-bengali">হার্ডকপি ও প্রোডাক্ট অর্ডার লোড হচ্ছে...</div>`;
+  const { orders, error, loggedOut } = await fetchMyPhysicalOrders();
+
+  if (loggedOut) {
+    root.innerHTML = `
+      <div class="glass-panel rounded-3xl p-6 border border-antiqueGold/25 text-center space-y-3 font-bengali">
+        <p class="text-xs text-ivory/75">হার্ডকপি ও প্রোডাক্ট অর্ডার দেখতে প্রথমে লগইন করুন।</p>
+        <button type="button" onclick="openAuthModal('login')" class="px-5 py-2 rounded-xl bg-antiqueGold text-midnight font-bold text-xs">লগইন করুন</button>
+      </div>
+    `;
     return;
   }
 
-  root.innerHTML = `<div class="py-6 text-center text-xs text-ivory/60 font-bengali">হার্ডকপি ও প্রোডাক্ট অর্ডার লোড হচ্ছে...</div>`;
-  await fetchMyPhysicalOrders();
+  if (error) {
+    root.innerHTML = `
+      <div class="glass-panel rounded-3xl p-6 border border-red-400/40 text-xs text-red-300 font-bengali">
+        হার্ডকপি অর্ডার লোড ত্রুটি: ${_kvEsc(error)}
+      </div>
+    `;
+    return;
+  }
 
   root.innerHTML = `
     <div class="glass-panel rounded-3xl p-5 sm:p-8 border border-antiqueGold/30 space-y-5 font-bengali fade-in">
@@ -9505,14 +9519,15 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
         </button>
       </div>
 
-      ${kvPhysicalState.myOrders.length === 0 ? `
+      ${orders.length === 0 ? `
         <div class="p-8 rounded-2xl bg-midnight/60 border border-antiqueGold/15 text-center text-xs text-ivory/60">
           আপনার এখনো কোনো হার্ডকপি বই বা প্রোডাক্ট অর্ডার নেই।
         </div>
       ` : `
         <div class="space-y-4">
-          ${kvPhysicalState.myOrders.map((ord) => {
+          ${orders.map((ord) => {
             const isCancelled = ord.delivery_status === 'cancelled';
+            const canCancel = ['placed', 'confirmed', 'packed'].includes(ord.delivery_status);
             const currentIdx = KV_DELIVERY_STEPS.findIndex((s) => s.key === ord.delivery_status);
             const itemsList = Array.isArray(ord.items) && ord.items.length > 0
               ? ord.items
@@ -9520,6 +9535,7 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
 
             return `
               <div class="p-4 sm:p-5 rounded-2xl bg-midnight/75 border border-antiqueGold/20 space-y-4">
+                <!-- Single Clean Header: Left Order Info + Right Date & Buttons -->
                 <div class="flex flex-wrap items-start justify-between gap-3 border-b border-antiqueGold/15 pb-3">
                   <div>
                     <div class="text-xs font-mono text-antiqueGold font-bold">অর্ডার #${_kvEsc(ord.order_code)}</div>
@@ -9529,19 +9545,7 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
                       • ${_kvEsc(ord.payment_method)} (${_kvEsc(ord.payment_status)})
                     </div>
                   </div>
-                  <div class="text-right text-[11px] text-ivory/65">
-                    <div>${new Date(ord.created_at).toLocaleDateString('bn-IN')}</div>
-                    ${ord.expected_delivery ? `<div class="text-emerald-300 font-semibold mt-0.5">সম্ভাব্য ডেলিভারি: ${_kvEsc(ord.expected_delivery)}</div>` : ''}
-                  </div>
-                  <div class="text-right text-[11px] text-ivory/65 space-y-1.5">
-                    <div>${new Date(ord.created_at).toLocaleDateString('bn-IN')}</div>
-                    ${ord.expected_delivery ? `<div class="text-emerald-300 font-semibold">সম্ভাব্য ডেলিভারি: ${_kvEsc(ord.expected_delivery)}</div>` : ''}
-                    <button type="button" onclick="downloadKvPhysicalInvoice('${ord.id}', 'buyer')"
-                      class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-antiqueGold text-midnight font-bold text-[11px] shadow-gold hover:opacity-90 transition">
-                      <i data-lucide="file-text" class="w-3.5 h-3.5"></i> PDF ইনভয়েস ডাউনলোড
-                    </button>
-   
-                  </div>
+
                   <div class="text-right text-[11px] text-ivory/65 space-y-1.5">
                     <div>${new Date(ord.created_at).toLocaleDateString('bn-IN')}</div>
                     ${ord.expected_delivery ? `<div class="text-emerald-300 font-semibold">সম্ভাব্য ডেলিভারি: ${_kvEsc(ord.expected_delivery)}</div>` : ''}
@@ -9550,7 +9554,7 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
                         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-antiqueGold text-midnight font-bold text-[11px] shadow-gold hover:opacity-90 transition">
                         <i data-lucide="file-text" class="w-3.5 h-3.5"></i> PDF ইনভয়েস
                       </button>
-                      ${['placed', 'confirmed', 'packed'].includes(ord.delivery_status) ? `
+                      ${canCancel ? `
                         <button type="button" onclick="openKvCancelOrderModal('${ord.id}', '${_kvEsc(ord.order_code)}', '${_kvEsc(ord.payment_method)}')"
                           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/15 border border-red-400/40 text-red-300 hover:bg-red-500 hover:text-white font-semibold text-[11px] transition">
                           <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> অর্ডার বাতিল
@@ -9558,7 +9562,6 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
                       ` : ''}
                     </div>
                   </div>
-                  
                 </div>
 
                 <!-- Ordered Items List -->
