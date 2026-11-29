@@ -1919,6 +1919,7 @@ window.addEventListener('hashchange', () => {
               ${p.audio_url ? `<button onclick="playPoemAudio('${p.id}')" class="px-4 py-2 rounded-xl bg-antiqueGold text-midnight font-semibold flex items-center gap-1.5"><i data-lucide="play" class="w-4 h-4 fill-current"></i> আবৃত্তি শুনুন</button>` : ''}
               <button onclick='readingMode.open(${JSON.stringify(p).replace(/'/g, "&#39;")})' class="px-4 py-2 rounded-xl bg-deepPurple/70 border border-antiqueGold/30 text-ivory hover:border-antiqueGold flex items-center gap-1.5"><i data-lucide="maximize-2" class="w-4 h-4 text-antiqueGold"></i> Reading Mode</button>
               <button onclick="printPoemAsPDF('${p.id}')" class="px-3.5 py-2 rounded-xl border border-antiqueGold/25 text-ivory/85 hover:text-antiqueGold flex items-center gap-1.5"><i data-lucide="printer" class="w-4 h-4"></i> PDF / Print</button>
+              <button type="button" onclick="openKvQrPoemPosterModal('poem', '${p.id}')" class="px-3.5 py-2 rounded-xl bg-deepPurple/60 border border-antiqueGold/35 text-antiqueGold hover:bg-antiqueGold hover:text-midnight transition flex items-center gap-1.5"><i data-lucide="qr-code" class="w-4 h-4"></i> QR পোস্টার</button>
             </div>
             <div class="flex items-center gap-1.5">
               <button onclick="copyTextToClipboard(\`${escapeHtml(p.title)} — ${escapeHtml(p.poet_name)}\\n\\n${escapeHtml(p.body)}\\n\\n— KothaVerse\`)" title="কবিতা কপি করুন" class="p-2 rounded-xl border border-antiqueGold/25 text-ivory/75 hover:text-antiqueGold"><i data-lucide="copy" class="w-4 h-4"></i></button>
@@ -1960,14 +1961,16 @@ window.addEventListener('hashchange', () => {
                 </div>
               `).join('') : `<p class="text-xs font-bengali text-ivory/50">এখনো কোনো মন্তব্য নেই। প্রথম মন্তব্যটি আপনিই করুন!</p>`}
             </div>
-            <button onclick="openChithiCreator('${p.id}')" class="px-3.5 py-2 rounded-xl bg-antiqueGold/15 border border-antiqueGold/40 text-antiqueGold hover:bg-antiqueGold hover:text-midnight transition flex items-center gap-1.5">
-  <i data-lucide="mail-heart" class="w-4 h-4"></i> চিঠি পাঠান
-</button>
-${(state.profile?.role === 'admin' || (state.user && p.created_by === state.user.id)) ? `
-  <button onclick="downloadPoetCertificateCard('${p.id}')" class="px-3.5 py-2 rounded-xl border border-antiqueGold/25 text-ivory/85 hover:text-antiqueGold flex items-center gap-1.5">
-    <i data-lucide="award" class="w-4 h-4"></i> Poet Card (QR)
-  </button>
-` : ''}
+            <div class="flex flex-wrap gap-2 mt-4">
+              <button onclick="openChithiCreator('${p.id}')" class="px-3.5 py-2 rounded-xl bg-antiqueGold/15 border border-antiqueGold/40 text-antiqueGold hover:bg-antiqueGold hover:text-midnight transition flex items-center gap-1.5 text-xs font-bengali">
+                <i data-lucide="mail-heart" class="w-4 h-4"></i> চিঠি পাঠান
+              </button>
+              ${(state.profile?.role === 'admin' || (state.user && p.created_by === state.user.id)) ? `
+                <button onclick="downloadPoetCertificateCard('${p.id}')" class="px-3.5 py-2 rounded-xl border border-antiqueGold/25 text-ivory/85 hover:text-antiqueGold flex items-center gap-1.5 text-xs font-bengali">
+                  <i data-lucide="award" class="w-4 h-4"></i> Poet Card (QR)
+                </button>
+              ` : ''}
+            </div>
           </div>
         </div>
       `;
@@ -2085,9 +2088,14 @@ ${(state.profile?.role === 'admin' || (state.user && p.created_by === state.user
                     <p class="font-bengali text-xs text-antiqueGold mt-0.5">কবি: ${escapeHtml(r.poet_name)}</p>
                     <p class="font-bengali text-xs text-ivory/70">${escapeHtml(r.reciter_name)} • ${formatTime(r.duration_sec)}</p>
                   </div>
-                  <button onclick="playRecitation('${r.id}')" class="w-11 h-11 rounded-full bg-antiqueGold text-midnight flex items-center justify-center shrink-0 hover:scale-105 transition shadow-gold">
-                    <i data-lucide="play" class="w-5 h-5 fill-current"></i>
-                  </button>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" onclick="openKvQrPoemPosterModal('recitation', '${r.id}')" title="Scan-to-Listen QR পোস্টার" class="w-10 h-10 rounded-full bg-deepPurple/70 border border-antiqueGold/35 text-antiqueGold flex items-center justify-center hover:bg-antiqueGold hover:text-midnight transition">
+                      <i data-lucide="qr-code" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="playRecitation('${r.id}')" title="আবৃত্তি শুনুন" class="w-11 h-11 rounded-full bg-antiqueGold text-midnight flex items-center justify-center hover:scale-105 transition shadow-gold">
+                      <i data-lucide="play" class="w-5 h-5 fill-current"></i>
+                    </button>
+                  </div>
                 </div>
                 ${r.transcript ? `
                   <details class="group bg-midnight/50 rounded-xl p-3 border border-antiqueGold/10">
@@ -9196,6 +9204,9 @@ function getKvCartSummary() {
     if (!prod.is_free_delivery && Number(prod.delivery_charge || 0) > deliveryCharge) {
       deliveryCharge = Number(prod.delivery_charge || 0);
     }
+    if (deliveryCharge > 0 && kvPinZoneState.checked) {
+  deliveryCharge += Number(kvPinZoneState.extraCharge || 0);
+}
     if (!prod.cod_available) allCodAvailable = false;
     detailed.push({ product: prod, quantity: qty, unitPrice: unit, lineTotal });
   }
@@ -9341,6 +9352,27 @@ async function renderPhysicalStoreSection(containerId = 'kv-physical-store-root'
           </button>
         </div>
       </div>
+      <!-- PIN Code Delivery Estimator -->
+<div class="p-4 rounded-2xl bg-midnight/75 border border-antiqueGold/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+  <div class="flex items-center gap-2">
+    <i data-lucide="map-pin" class="w-4 h-4 text-antiqueGold shrink-0"></i>
+    <div>
+      <span class="font-bold text-ivory">ডেলিভারি সময় ও চার্জ যাচাই করুন:</span>
+      ${kvPinZoneState.checked ? `
+        <span class="block sm:inline sm:ml-2 text-emerald-300 font-semibold">
+          ${_kvEsc(kvPinZoneState.locationLabel || kvPinZoneState.zoneName)} • ডেলিভারি: ${_kvEsc(kvPinZoneState.etaDays)}
+          (${kvPinZoneState.extraCharge === 0 ? 'WB Standard Rate' : `+₹${kvPinZoneState.extraCharge} National Zone`})
+        </span>
+      ` : `<span class="text-ivory/60 ml-1">৬ সংখ্যার PIN Code দিন</span>`}
+    </div>
+  </div>
+  <div class="flex items-center gap-2">
+    <input id="kv-store-pin-input" type="text" maxlength="6" pattern="[0-9]{6}" value="${_kvEsc(kvPinZoneState.pincode)}" placeholder="PIN (যেমন: 721127)"
+      class="w-36 px-3 py-1.5 rounded-xl bg-deepPurple/45 border border-antiqueGold/30 font-mono text-ivory" />
+    <button type="button" onclick="checkKvDeliveryPincode(document.getElementById('kv-store-pin-input').value, '${containerId}', false)"
+      class="px-4 py-1.5 rounded-xl bg-antiqueGold text-midnight font-bold">যাচাই</button>
+  </div>
+</div>
 
       <!-- Category Filter Pills -->
       <div class="flex flex-wrap gap-2">
@@ -10400,6 +10432,10 @@ async function renderAdminPhysicalManager(containerId = 'kv-admin-physical-root'
                     class="px-3 py-1.5 rounded-xl bg-antiqueGold text-midnight font-bold inline-flex items-center gap-1.5 shadow-gold hover:opacity-90 transition">
                     <i data-lucide="file-text" class="w-3.5 h-3.5"></i> PDF Invoice
                   </button>
+                  <button type="button" onclick="downloadKvShippingLabel('${ord.id}')"
+  class="px-3 py-1.5 rounded-xl bg-deepPurple border border-antiqueGold/45 text-antiqueGold font-bold inline-flex items-center gap-1.5 hover:bg-antiqueGold hover:text-midnight transition">
+  <i data-lucide="printer" class="w-3.5 h-3.5"></i> 4×6 Label
+</button>
                   <a href="https://wa.me/91${_kvEsc(String(ord.phone || '').replace(/\D/g, '').slice(-10))}?text=${encodeURIComponent(`নমস্কার ${ord.buyer_name}, আপনার KothaVerse অর্ডার #${ord.order_code} আপডেট: ${ord.delivery_status}${ord.tracking_number ? ` | Tracking ID: ${ord.tracking_number}` : ''}`)}"
                     target="_blank" rel="noopener noreferrer"
                     class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-1.5">
