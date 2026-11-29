@@ -9367,8 +9367,11 @@ async function renderPhysicalStoreSection(containerId = 'kv-physical-store-root'
     </div>
   </div>
   <div class="flex items-center gap-2">
-    <input id="kv-store-pin-input" type="text" maxlength="6" pattern="[0-9]{6}" value="${_kvEsc(kvPinZoneState.pincode)}" placeholder="PIN (যেমন: 721127)"
-      class="w-36 px-3 py-1.5 rounded-xl bg-deepPurple/45 border border-antiqueGold/30 font-mono text-ivory" />
+    <input id="kv-store-pin-input" type="text" inputmode="numeric" maxlength="6"
+           value="${_kvEsc(kvPinZoneState.pincode)}" placeholder="PIN (যেমন: 721127)"
+           oninput="const v=this.value.replace(/\D/g,'').slice(0,6); this.value=v; if(v.length===6) checkKvDeliveryPincode(v, '${containerId}', false);"
+           onkeydown="if(event.key==='Enter'){ event.preventDefault(); checkKvDeliveryPincode(this.value, '${containerId}', false); }"
+           class="w-36 px-3 py-1.5 rounded-xl bg-deepPurple/45 border border-antiqueGold/30 font-mono text-ivory" />
     <button type="button" onclick="checkKvDeliveryPincode(document.getElementById('kv-store-pin-input').value, '${containerId}', false)"
       class="px-4 py-1.5 rounded-xl bg-antiqueGold text-midnight font-bold">যাচাই</button>
   </div>
@@ -11538,6 +11541,91 @@ function _kvClassifyIndianPincode(pin) {
   };
 }
 
+// =========================================================================
+// FEATURE B: GRANULAR PIN CODE DELIVERY ESTIMATOR & 6-ZONE SHIPPING
+// =========================================================================
+const kvPinZoneState = {
+  pincode: localStorage.getItem('kv_buyer_pin_v1') || '',
+  zoneKey: 'south_wb',
+  zoneName: 'South Bengal Zone',
+  etaDays: '২-৩ কার্যদিবস',
+  extraCharge: 0,
+  locationLabel: '',
+  checked: false
+};
+
+function _kvClassifyIndianPincode(pin) {
+  const clean = String(pin || '').replace(/\D/g, '');
+  if (clean.length !== 6) return null;
+
+  const p2 = parseInt(clean.slice(0, 2), 10);
+  const p3 = parseInt(clean.slice(0, 3), 10);
+
+  // 1. Kolkata, Howrah & Hooghly Metro (700 - 712)
+  if (p3 >= 700 && p3 <= 712) {
+    return {
+      pincode: clean,
+      zoneKey: 'kol_metro',
+      zoneName: 'Kolkata & Howrah Metro Zone',
+      etaDays: '১-২ কার্যদিবস',
+      extraCharge: 0
+    };
+  }
+
+  // 2. South & Central Bengal: Medinipur, Bardhaman, Bankura, Nadia, 24 PGS (713-723, 741-743)
+  if ((p3 >= 713 && p3 <= 723) || (p3 >= 741 && p3 <= 743)) {
+    return {
+      pincode: clean,
+      zoneKey: 'south_wb',
+      zoneName: 'South Bengal Zone',
+      etaDays: '২-৩ কার্যদিবস',
+      extraCharge: 0
+    };
+  }
+
+  // 3. North Bengal & Sikkim: Birbhum, Malda, Siliguri, Jalpaiguri, Cooch Behar (731-737)
+  if (p3 >= 731 && p3 <= 737) {
+    return {
+      pincode: clean,
+      zoneKey: 'north_wb',
+      zoneName: 'North Bengal Zone',
+      etaDays: '৩-৫ কার্যদিবস',
+      extraCharge: 0
+    };
+  }
+
+  // 4. East & North-East States: Odisha, Assam, NE, Bihar, Jharkhand (75 - 85)
+  if (p2 >= 75 && p2 <= 85) {
+    return {
+      pincode: clean,
+      zoneKey: 'east_india',
+      zoneName: 'East & North-East Zone',
+      etaDays: '৪-৬ কার্যদিবস',
+      extraCharge: 20
+    };
+  }
+
+  // 5. Major National Metros: Delhi, Mumbai, Pune, Hyderabad, Bengaluru, Chennai
+  if ([110, 400, 411, 500, 560, 600].includes(p3)) {
+    return {
+      pincode: clean,
+      zoneKey: 'national_metro',
+      zoneName: 'National Metro Zone',
+      etaDays: '৪-৬ কার্যদিবস',
+      extraCharge: 40
+    };
+  }
+
+  // 6. Rest of India
+  return {
+    pincode: clean,
+    zoneKey: 'rest_india',
+    zoneName: 'Rest of India (National Zone)',
+    etaDays: '৬-৯ কার্যদিবস',
+    extraCharge: 40
+  };
+}
+
 async function checkKvDeliveryPincode(rawPin, containerId = 'kv-physical-store-root', refreshCartModal = false) {
   const clean = String(rawPin || '').replace(/\D/g, '').slice(0, 6);
   const info = _kvClassifyIndianPincode(clean);
@@ -11546,10 +11634,18 @@ async function checkKvDeliveryPincode(rawPin, containerId = 'kv-physical-store-r
     return;
   }
 
-  Object.assign(kvPinZoneState, info, { checked: true, locationLabel: '' });
+  // Prothomei instant UI update korbe (API response-er jonno atke thakbe na)
+  Object.assign(kvPinZoneState, info, { checked: true, locationLabel: 'লোকেশন যাচাই হচ্ছে...' });
   try { localStorage.setItem('kv_buyer_pin_v1', clean); } catch {}
 
-  // Try resolving exact Post Office / District name from India Post API
+  if (document.getElementById(containerId)) {
+    renderPhysicalStoreSection(containerId, true);
+  }
+  if (refreshCartModal) {
+    openKvCartModal(kvPhysicalState.cartStep);
+  }
+
+  // India Post API theke exact District o State-er naam niye asha
   try {
     const res = await fetch(`https://api.postalpincode.in/pincode/${clean}`);
     if (res.ok) {
@@ -11557,9 +11653,15 @@ async function checkKvDeliveryPincode(rawPin, containerId = 'kv-physical-store-r
       const po = json?.[0]?.PostOffice?.[0];
       if (po?.District && po?.State) {
         kvPinZoneState.locationLabel = `${po.District}, ${po.State}`;
+      } else {
+        kvPinZoneState.locationLabel = info.zoneName;
       }
+    } else {
+      kvPinZoneState.locationLabel = info.zoneName;
     }
-  } catch {}
+  } catch {
+    kvPinZoneState.locationLabel = info.zoneName;
+  }
 
   if (document.getElementById(containerId)) {
     renderPhysicalStoreSection(containerId, true);
@@ -11568,7 +11670,6 @@ async function checkKvDeliveryPincode(rawPin, containerId = 'kv-physical-store-r
     openKvCartModal(kvPhysicalState.cartStep);
   }
 }
-
 // =========================================================================
 // FEATURE C: SCAN-TO-LISTEN QR POEM CARD (GOLD-FRAMED POSTER + DEEP LINK)
 // =========================================================================
