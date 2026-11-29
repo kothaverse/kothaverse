@@ -10341,6 +10341,17 @@ async function renderAdminPhysicalManager(containerId = 'kv-admin-physical-root'
               </div>
             </div>
 
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] text-ivory/70 mb-1">প্রেরণ কেন্দ্র / শহর (Dispatch City)*</label>
+                <input id="ap-origin-city" required value="${_kvEsc(editingProd?.origin_city || 'Garbeta, WB')}" placeholder="যেমন: Kolkata, WB বা Garbeta, WB" class="w-full px-3.5 py-2 rounded-xl bg-midnight border border-antiqueGold/25" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-ivory/70 mb-1">প্রেরণ PIN Code (Origin PIN)*</label>
+                <input id="ap-origin-pin" required type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" value="${_kvEsc(editingProd?.origin_pincode || '721127')}" placeholder="721127" class="w-full px-3.5 py-2 rounded-xl bg-midnight border border-antiqueGold/25 font-mono" />
+              </div>
+            </div>
+
             <div class="flex flex-wrap gap-4 pt-1 text-xs">
               <label class="inline-flex items-center gap-2 cursor-pointer">
                 <input id="ap-free-delivery" type="checkbox" ${editingProd?.is_free_delivery ? 'checked' : ''}
@@ -10378,7 +10389,7 @@ async function renderAdminPhysicalManager(containerId = 'kv-admin-physical-root'
                     • ${p.is_free_delivery ? '<span class="text-emerald-300">Free Delivery</span>' : `ডেলিভারি ₹${p.delivery_charge}`}
                   </div>
                   <div class="text-[11px] mt-0.5 ${p.is_active ? 'text-emerald-300' : 'text-red-400'}">
-                    ${p.is_active ? 'Active' : 'Hidden'} • স্টক: ${p.stock_qty}
+                    ${p.is_active ? 'Active' : 'Hidden'} • স্টক: ${p.stock_qty} • হাব: ${_kvEsc(p.origin_city || 'Garbeta')}
                   </div>
                 </div>
               </div>
@@ -10391,6 +10402,9 @@ async function renderAdminPhysicalManager(containerId = 'kv-admin-physical-root'
         </div>
       ` : `
         <div class="space-y-4">
+          <!-- Staff PIN Manager & Live Agent Scan Log -->
+          <div id="kv-admin-delivery-control-center"></div>
+
           <div class="flex flex-wrap gap-2 text-xs">
             ${[
               { k: 'all', l: 'সব অর্ডার' },
@@ -10431,19 +10445,21 @@ async function renderAdminPhysicalManager(containerId = 'kv-admin-physical-root'
                       ${ord.transaction_id ? ` • UTR: <span class="font-mono text-emerald-300">${_kvEsc(ord.transaction_id)}</span>` : ''}
                     </div>
                   </div>
-                  <button type="button" onclick="downloadKvPhysicalInvoice('${ord.id}', 'admin')"
-                    class="px-3 py-1.5 rounded-xl bg-antiqueGold text-midnight font-bold inline-flex items-center gap-1.5 shadow-gold hover:opacity-90 transition">
-                    <i data-lucide="file-text" class="w-3.5 h-3.5"></i> PDF Invoice
-                  </button>
-                  <button type="button" onclick="downloadKvShippingLabel('${ord.id}')"
-  class="px-3 py-1.5 rounded-xl bg-deepPurple border border-antiqueGold/45 text-antiqueGold font-bold inline-flex items-center gap-1.5 hover:bg-antiqueGold hover:text-midnight transition">
-  <i data-lucide="printer" class="w-3.5 h-3.5"></i> 4×6 Label
-</button>
-                  <a href="https://wa.me/91${_kvEsc(String(ord.phone || '').replace(/\D/g, '').slice(-10))}?text=${encodeURIComponent(`নমস্কার ${ord.buyer_name}, আপনার KothaVerse অর্ডার #${ord.order_code} আপডেট: ${ord.delivery_status}${ord.tracking_number ? ` | Tracking ID: ${ord.tracking_number}` : ''}`)}"
-                    target="_blank" rel="noopener noreferrer"
-                    class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-1.5">
-                    WhatsApp আপডেট পাঠান
-                  </a>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="downloadKvPhysicalInvoice('${ord.id}', 'admin')"
+                      class="px-3 py-1.5 rounded-xl bg-antiqueGold text-midnight font-bold inline-flex items-center gap-1.5 shadow-gold hover:opacity-90 transition">
+                      <i data-lucide="file-text" class="w-3.5 h-3.5"></i> PDF Invoice
+                    </button>
+                    <button type="button" onclick="downloadKvShippingLabel('${ord.id}')"
+                      class="px-3 py-1.5 rounded-xl bg-deepPurple border border-antiqueGold/45 text-antiqueGold font-bold inline-flex items-center gap-1.5 hover:bg-antiqueGold hover:text-midnight transition">
+                      <i data-lucide="printer" class="w-3.5 h-3.5"></i> 4×6 Label
+                    </button>
+                    <a href="https://wa.me/91${_kvEsc(String(ord.phone || '').replace(/\D/g, '').slice(-10))}?text=${encodeURIComponent(`নমস্কার ${ord.buyer_name}, আপনার KothaVerse অর্ডার #${ord.order_code} আপডেট: ${ord.delivery_status}${ord.tracking_number ? ` | Tracking ID: ${ord.tracking_number}` : ''}`)}"
+                      target="_blank" rel="noopener noreferrer"
+                      class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold inline-flex items-center gap-1.5">
+                      WhatsApp আপডেট পাঠান
+                    </a>
+                  </div>
                 </div>
 
                 <!-- Cart Items Breakdown for Packing -->
@@ -10486,12 +10502,28 @@ async function renderAdminPhysicalManager(containerId = 'kv-admin-physical-root'
                   <input id="ord-trk-${ord.id}" value="${_kvEsc(ord.tracking_number || '')}" placeholder="Tracking / AWB Number" class="px-3 py-2 rounded-xl bg-midnight border border-antiqueGold/25 font-mono" />
                   <input id="ord-url-${ord.id}" value="${_kvEsc(ord.tracking_url || '')}" placeholder="Tracking Link (ঐচ্ছিক)" class="px-3 py-2 rounded-xl bg-midnight border border-antiqueGold/25" />
                   <input id="ord-eta-${ord.id}" value="${_kvEsc(ord.expected_delivery || '')}" placeholder="সম্ভাব্য তারিখ (যেমন: ৫ ডিসেম্বর)" class="px-3 py-2 rounded-xl bg-midnight border border-antiqueGold/25" />
+                  <input id="ord-hub-${ord.id}" value="${_kvEsc(ord.current_hub || '')}" placeholder="বর্তমান হাব / লোকেশন" class="px-3 py-2 rounded-xl bg-midnight border border-antiqueGold/25" />
 
-                  <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2 items-center">
+                  <div class="sm:col-span-2 flex flex-wrap gap-2 items-center">
                     <input id="ord-note-${ord.id}" value="${_kvEsc(ord.admin_note || '')}" placeholder="অ্যাডমিন নোট / বাতিলের কারণ (ঐচ্ছিক)" class="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-midnight border border-antiqueGold/25" />
                     <button type="submit" class="px-5 py-2 rounded-xl bg-antiqueGold text-midnight font-bold shadow-gold">স্ট্যাটাস আপডেট করুন</button>
                   </div>
                 </form>
+
+                <!-- Per-Order Scan & Tracking History -->
+                ${Array.isArray(ord.tracking_history) && ord.tracking_history.length > 0 ? `
+                  <details class="p-3 rounded-xl bg-midnight/60 border border-antiqueGold/15 text-xs">
+                    <summary class="cursor-pointer text-antiqueGold font-semibold">স্ক্যান ও ট্র্যাকিং হিস্ট্রি (${ord.tracking_history.length})</summary>
+                    <div class="mt-2 space-y-1.5 text-[11px] text-ivory/80">
+                      ${[...ord.tracking_history].reverse().map((h) => `
+                        <div class="flex flex-wrap justify-between gap-2 border-b border-ivory/10 pb-1">
+                          <span>• <strong>${_kvEsc(String(h.status || '').toUpperCase())}</strong> — ${_kvEsc(h.hub || '')} <span class="text-emerald-300">[${_kvEsc(typeof _kvExtractAgentFromHistoryEntry === 'function' ? _kvExtractAgentFromHistoryEntry(h) : (h.agent || 'System'))}]</span></span>
+                          <span class="font-mono text-ivory/50">${new Date(h.at).toLocaleString('bn-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  </details>
+                ` : ''}
               </div>
             `;
           }).join('')}
@@ -10499,6 +10531,11 @@ async function renderAdminPhysicalManager(containerId = 'kv-admin-physical-root'
       `}
     </div>
   `;
+
+  if (window.lucide) lucide.createIcons();
+  if (!isProductsTab && typeof loadAdminDeliveryPinAndScanLogs === 'function') {
+    loadAdminDeliveryPinAndScanLogs('kv-admin-delivery-control-center');
+  }
 }
 
 async function handleAdminSavePhysicalProduct(e, containerId) {
