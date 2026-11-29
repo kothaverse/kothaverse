@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>KothaVerse Delivery Partner Scanner & Order List</title>
+  <title>KothaVerse Delivery Partner — Route & OTP Scanner</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -28,7 +28,7 @@
         <div class="w-9 h-9 rounded-xl bg-[#352343] border border-[#C5A46D] text-[#C5A46D] flex items-center justify-center font-bold text-sm">KV</div>
         <div>
           <h1 class="text-sm font-bold text-[#C5A46D] leading-tight">KothaVerse Delivery</h1>
-          <p class="text-[11px] text-[#F1E9DF]/65">Order List, Location &amp; QR Scanner</p>
+          <p class="text-[11px] text-[#F1E9DF]/65">PIN Route Grouping &amp; OTP Verification</p>
         </div>
       </div>
       <button id="logout-agent-btn" onclick="logoutDeliveryAgent()" class="hidden px-3 py-1.5 rounded-xl bg-red-500/15 border border-red-400/35 text-red-300 text-xs font-semibold">
@@ -42,12 +42,12 @@
     <!-- Toast Alert -->
     <div id="toast-box" class="hidden p-3.5 rounded-2xl text-xs font-semibold border"></div>
 
-    <!-- SCREEN 1: DELIVERY AGENT LOGIN (NAME + 4-DIGIT STAFF PIN) -->
+    <!-- SCREEN 1: DELIVERY AGENT LOGIN -->
     <section id="agent-login-card" class="p-6 rounded-3xl bg-[#1C1526] border gold-border space-y-4 shadow-2xl">
       <div>
         <span class="text-[11px] uppercase tracking-widest text-[#C5A46D] font-mono-en">Delivery Staff Access</span>
         <h2 class="text-xl font-bold mt-1">ডেলিভারি পার্টনার লগইন</h2>
-        <p class="text-xs text-[#F1E9DF]/70 mt-1">আপনার নাম ও Staff PIN দিলেই সব ডেলিভারি অর্ডার লিস্ট, ঠিকানা, ফোন নম্বর ও QR স্ক্যানার খুলে যাবে।</p>
+        <p class="text-xs text-[#F1E9DF]/70 mt-1">আপনার নাম ও Staff PIN দিলেই PIN অনুযায়ী সাজানো ডেলিভারি রুট লিস্ট ও QR স্ক্যানার খুলে যাবে।</p>
       </div>
 
       <form onsubmit="handleAgentLogin(event)" class="space-y-3.5 text-sm">
@@ -60,12 +60,12 @@
           <input id="agent-pin-input" required type="password" inputmode="numeric" maxlength="8" placeholder="••••" class="w-full px-4 py-3 rounded-xl bg-[#130E1A] border gold-border text-[#F1E9DF] font-mono-en tracking-widest text-lg focus:outline-none focus:border-[#C5A46D]" />
         </div>
         <button id="agent-login-btn" type="submit" class="w-full py-3.5 rounded-xl bg-[#C5A46D] text-[#17121F] font-bold text-sm shadow-lg active:scale-[0.99] transition">
-          অর্ডার লিস্ট ও স্ক্যানার খুলুন →
+          রুট লিস্ট ও স্ক্যানার খুলুন →
         </button>
       </form>
     </section>
 
-    <!-- SCREEN 2: WORKSPACE (ORDER LIST + QR SCANNER + ACTION PANEL) -->
+    <!-- SCREEN 2: WORKSPACE -->
     <section id="scanner-workspace" class="hidden space-y-5">
 
       <!-- Active Agent Badge -->
@@ -79,7 +79,7 @@
         </button>
       </div>
 
-      <!-- Selected Parcel Details & One-Tap Delivery Actions -->
+      <!-- SELECTED PARCEL ACTION & 4-DIGIT OTP VERIFICATION PANEL -->
       <div id="parcel-detail-card" class="hidden p-5 rounded-3xl bg-[#1C1526] border-2 border-[#C5A46D]/60 space-y-4 shadow-2xl">
         <div class="flex items-start justify-between gap-2 border-b gold-border pb-3">
           <div>
@@ -91,7 +91,7 @@
           </button>
         </div>
 
-        <!-- Payment Alert Banner (COD vs Prepaid) -->
+        <!-- Payment Alert Banner -->
         <div id="ord-payment-banner" class="p-3.5 rounded-2xl text-center font-bold text-sm"></div>
 
         <!-- Customer Address & Quick Call / Map Buttons -->
@@ -119,7 +119,7 @@
           <input id="hub-location-input" placeholder="যেমন: Garhbeta Delivery Hub বা গ্রাহকের ঠিকানা" class="w-full px-3.5 py-2.5 rounded-xl bg-[#130E1A] border gold-border text-[#F1E9DF]" />
         </div>
 
-        <!-- One-Tap Delivery Action Buttons -->
+        <!-- Standard Delivery Action Buttons -->
         <div id="delivery-action-buttons" class="space-y-2.5 pt-1">
           <div class="grid grid-cols-2 gap-2.5">
             <button type="button" onclick="submitDeliveryStatus('shipped')" class="py-3 px-3 rounded-xl bg-sky-600/25 border border-sky-400/45 text-sky-200 font-bold text-xs active:scale-95 transition">
@@ -130,7 +130,7 @@
             </button>
           </div>
 
-          <button id="btn-mark-delivered" type="button" onclick="submitDeliveryStatus('delivered')" class="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-lg active:scale-[0.99] transition">
+          <button id="btn-mark-delivered" type="button" onclick="openDeliveryOtpBox()" class="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-lg active:scale-[0.99] transition">
             ✅ ডেলিভারি সম্পন্ন (Mark Delivered)
           </button>
 
@@ -138,19 +138,43 @@
             ⚠️ গ্রাহক অনুপস্থিত / ডেলিভারি ব্যর্থ
           </button>
         </div>
+
+        <!-- 4-DIGIT CUSTOMER OTP VERIFICATION BOX -->
+        <form id="otp-verify-box" onsubmit="confirmDeliveryWithOtp(event)" class="hidden p-4 rounded-2xl bg-emerald-950/55 border-2 border-emerald-400/60 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold text-emerald-300">🔐 গ্রাহকের ৪ সংখ্যার Delivery OTP দিন</span>
+            <button type="button" onclick="closeDeliveryOtpBox()" class="text-xs text-[#F1E9DF]/65 underline">বাতিল</button>
+          </div>
+          <p id="otp-cod-reminder" class="text-[11px] text-[#F1E9DF]/80 leading-relaxed"></p>
+
+          <input id="delivery-otp-input" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required placeholder="• • • •"
+            oninput="this.value=this.value.replace(/\D/g,'').slice(0,4)"
+            class="w-full py-3.5 px-4 rounded-xl bg-[#130E1A] border-2 border-emerald-400/60 text-center font-mono-en font-extrabold text-2xl tracking-[0.55em] text-white focus:outline-none focus:border-emerald-300" />
+
+          <button id="otp-confirm-submit-btn" type="submit" class="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#130E1A] font-extrabold text-sm shadow-lg transition">
+            ✓ OTP যাচাই ও ডেলিভারি সম্পন্ন করুন
+          </button>
+        </form>
       </div>
 
-      <!-- ALL ORDERS & LOCATION LIST (SHOWN IMMEDIATELY AFTER PIN) -->
+      <!-- PIN-WISE SMART ROUTE GROUPING & ORDER LIST -->
       <div class="p-4 rounded-3xl bg-[#1C1526] border gold-border space-y-3.5">
-        <div class="flex items-center justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 class="text-base font-bold text-[#C5A46D]">সকল ডেলিভারি অর্ডার লিস্ট</h3>
-            <p class="text-[11px] text-[#F1E9DF]/65">গ্রাহকের ঠিকানা, PIN ও ফোন নম্বর দেখুন এবং আপডেট করুন</p>
+            <h3 class="text-base font-bold text-[#C5A46D]">ডেলিভারি রুট ও অর্ডার লিস্ট</h3>
+            <p class="text-[11px] text-[#F1E9DF]/65">একই PIN কোডের সব পার্সেল একসাথে ম্যাপ রুটে দেখুন</p>
           </div>
-          <span id="orders-total-badge" class="px-2.5 py-1 rounded-xl bg-[#352343] text-[#C5A46D] font-mono-en font-bold text-xs">0</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="view-pin-group-btn" onclick="setOrderGroupingMode(true)" class="px-2.5 py-1.5 rounded-xl bg-[#C5A46D] text-[#17121F] font-bold text-[11px]">
+              📍 PIN রুট গ্রুপ
+            </button>
+            <button type="button" id="view-flat-list-btn" onclick="setOrderGroupingMode(false)" class="px-2.5 py-1.5 rounded-xl bg-[#130E1A] border gold-border text-[#F1E9DF]/75 font-semibold text-[11px]">
+              সব লিস্ট
+            </button>
+          </div>
         </div>
 
-        <!-- Filter Tabs -->
+        <!-- Status Filter Tabs -->
         <div class="grid grid-cols-3 gap-1.5 text-[11px]">
           <button type="button" id="flt-pending" onclick="setOrderListFilter('pending')" class="py-2 px-2 rounded-xl font-bold bg-[#C5A46D] text-[#17121F]">
             বাকি ডেলিভারি
@@ -163,17 +187,17 @@
           </button>
         </div>
 
-        <!-- Quick Search by PIN / Name / Phone / Order ID -->
+        <!-- Search Input -->
         <input id="order-search-input" oninput="renderAgentOrdersList()" placeholder="🔍 PIN Code, গ্রাহকের নাম, ফোন বা অর্ডার ID খুঁজুন..."
           class="w-full px-3.5 py-2.5 rounded-xl bg-[#130E1A] border gold-border text-xs text-[#F1E9DF] focus:outline-none focus:border-[#C5A46D]" />
 
-        <!-- Orders Container -->
-        <div id="agent-orders-list-box" class="space-y-3">
+        <!-- Grouped / Flat Orders Container -->
+        <div id="agent-orders-list-box" class="space-y-4">
           <div class="py-6 text-center text-xs text-[#F1E9DF]/60">অর্ডার তালিকা লোড হচ্ছে...</div>
         </div>
       </div>
 
-      <!-- Camera QR Scanner Box (Optional Quick Scan) -->
+      <!-- Camera QR Scanner Box -->
       <div class="p-4 rounded-3xl bg-[#1C1526] border gold-border space-y-3">
         <div class="flex items-center justify-between">
           <div>
@@ -199,6 +223,7 @@
   </main>
 
   <script>
+    // ====== TOMAR SUPABASE URL & ANON KEY EKHANE BOSAO (script.js-er motoi) ======
     const SUPABASE_URL = 'https://npqqmocpmamexhkcgmyc.supabase.co';
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_szSUcdBKHz20ZOl3TnRPYw_rYnGYJ66';
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
@@ -207,6 +232,7 @@
     let allOrdersList = [];
     let currentOrder = null;
     let activeListFilter = 'pending'; // 'pending' | 'ofd' | 'delivered'
+    let groupByPincode = true;
     let html5Qr = null;
     let isScanning = false;
 
@@ -223,7 +249,7 @@
           : 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
       }`;
       box.classList.remove('hidden');
-      setTimeout(() => box.classList.add('hidden'), 4500);
+      setTimeout(() => box.classList.add('hidden'), 4800);
     }
 
     function extractOrderCodeFromQr(decodedText) {
@@ -255,7 +281,7 @@
       const ok = await fetchAllOrdersForAgent(false);
 
       btn.disabled = false;
-      btn.textContent = 'অর্ডার লিস্ট ও স্ক্যানার খুলুন →';
+      btn.textContent = 'রুট লিস্ট ও স্ক্যানার খুলুন →';
 
       if (!ok) {
         agentSession = { name: '', pin: '' };
@@ -319,8 +345,22 @@
         }
       }
 
-      if (showToastMsg) showDeliveryToast('অর্ডার তালিকা আপডেট হয়েছে!', 'success');
+      if (showToastMsg) showDeliveryToast('রুট ও অর্ডার তালিকা আপডেট হয়েছে!', 'success');
       return true;
+    }
+
+    function setOrderGroupingMode(isGrouped) {
+      groupByPincode = isGrouped;
+      const grpBtn = document.getElementById('view-pin-group-btn');
+      const fltBtn = document.getElementById('view-flat-list-btn');
+      if (isGrouped) {
+        grpBtn.className = 'px-2.5 py-1.5 rounded-xl bg-[#C5A46D] text-[#17121F] font-bold text-[11px]';
+        fltBtn.className = 'px-2.5 py-1.5 rounded-xl bg-[#130E1A] border gold-border text-[#F1E9DF]/75 font-semibold text-[11px]';
+      } else {
+        fltBtn.className = 'px-2.5 py-1.5 rounded-xl bg-[#C5A46D] text-[#17121F] font-bold text-[11px]';
+        grpBtn.className = 'px-2.5 py-1.5 rounded-xl bg-[#130E1A] border gold-border text-[#F1E9DF]/75 font-semibold text-[11px]';
+      }
+      renderAgentOrdersList();
     }
 
     function setOrderListFilter(filterKey) {
@@ -328,21 +368,16 @@
       ['pending', 'ofd', 'delivered'].forEach((k) => {
         const btn = document.getElementById(`flt-${k}`);
         if (!btn) return;
-        if (k === filterKey) {
-          btn.className = 'py-2 px-2 rounded-xl font-bold bg-[#C5A46D] text-[#17121F]';
-        } else {
-          btn.className = 'py-2 px-2 rounded-xl font-semibold bg-[#130E1A] border gold-border text-[#F1E9DF]/80';
-        }
+        btn.className = k === filterKey
+          ? 'py-2 px-2 rounded-xl font-bold bg-[#C5A46D] text-[#17121F]'
+          : 'py-2 px-2 rounded-xl font-semibold bg-[#130E1A] border gold-border text-[#F1E9DF]/80';
       });
       renderAgentOrdersList();
     }
 
-    function renderAgentOrdersList() {
-      const box = document.getElementById('agent-orders-list-box');
-      const totalBadge = document.getElementById('orders-total-badge');
+    function getFilteredOrdersForView() {
       const q = (document.getElementById('order-search-input')?.value || '').trim().toLowerCase();
-
-      const filtered = allOrdersList.filter((o) => {
+      return allOrdersList.filter((o) => {
         if (activeListFilter === 'pending' && o.delivery_status === 'delivered') return false;
         if (activeListFilter === 'ofd' && o.delivery_status !== 'out_for_delivery') return false;
         if (activeListFilter === 'delivered' && o.delivery_status !== 'delivered') return false;
@@ -351,14 +386,34 @@
         const hay = `${o.order_code} ${o.buyer_name} ${o.phone} ${o.pincode} ${o.city} ${o.address_line}`.toLowerCase();
         return hay.includes(q);
       });
+    }
 
-      totalBadge.textContent = filtered.length;
-
-      if (filtered.length === 0) {
-        box.innerHTML = `<div class="p-6 rounded-2xl bg-[#130E1A] border gold-border text-center text-xs text-[#F1E9DF]/60">এই তালিকায় কোনো অর্ডার নেই।</div>`;
+    // Build Multi-Stop Google Maps Route URL for a PIN Cluster
+    function openPinGroupRouteInMaps(pinCode) {
+      const visible = getFilteredOrdersForView().filter((o) => String(o.pincode || '').trim() === String(pinCode).trim());
+      if (visible.length === 0) {
+        showDeliveryToast('এই PIN-এ কোনো রুট স্টপ পাওয়া যায়নি।', 'error');
         return;
       }
 
+      // Google Maps supports up to 10 stops (9 waypoints + 1 final destination)
+      const stops = visible.slice(0, 10).map((o) =>
+        `${o.address_line}, ${o.city}, ${o.state} - ${o.pincode}`
+      );
+
+      let routeUrl = '';
+      if (stops.length === 1) {
+        routeUrl = `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(stops[0])}`;
+      } else {
+        const destination = stops[stops.length - 1];
+        const waypoints = stops.slice(0, -1).join('|');
+        routeUrl = `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(destination)}&waypoints=${encodeURIComponent(waypoints)}`;
+      }
+
+      window.open(routeUrl, '_blank', 'noopener,noreferrer');
+    }
+
+    function _renderSingleOrderCardHtml(ord) {
       const statusLabels = {
         placed: { txt: 'PLACED', cls: 'bg-white/10 text-white/80' },
         confirmed: { txt: 'CONFIRMED', cls: 'bg-sky-500/20 text-sky-300' },
@@ -368,55 +423,112 @@
         delivered: { txt: 'DELIVERED', cls: 'bg-emerald-500/20 text-emerald-300' }
       };
 
-      box.innerHTML = filtered.map((ord) => {
-        const st = statusLabels[ord.delivery_status] || { txt: String(ord.delivery_status || '').toUpperCase(), cls: 'bg-[#352343] text-[#C5A46D]' };
-        const cleanPhone = String(ord.phone || '').replace(/\D/g, '').slice(-10);
-        const fullAddr = `${ord.address_line}, ${ord.city}, ${ord.state} - ${ord.pincode}`;
-        const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr)}`;
-        const isCodDue = ord.payment_method === 'COD' && ord.payment_status !== 'cod_paid';
-        const items = Array.isArray(ord.items) ? ord.items : [];
-        const itemsText = items.length ? items.map((i) => `${i.title} ×${i.quantity}`).join(', ') : `${ord.quantity} টি আইটেম`;
+      const st = statusLabels[ord.delivery_status] || { txt: String(ord.delivery_status || '').toUpperCase(), cls: 'bg-[#352343] text-[#C5A46D]' };
+      const cleanPhone = String(ord.phone || '').replace(/\D/g, '').slice(-10);
+      const fullAddr = `${ord.address_line}, ${ord.city}, ${ord.state} - ${ord.pincode}`;
+      const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr)}`;
+      const isCodDue = ord.payment_method === 'COD' && ord.payment_status !== 'cod_paid';
+      const items = Array.isArray(ord.items) ? ord.items : [];
+      const itemsText = items.length ? items.map((i) => `${i.title} ×${i.quantity}`).join(', ') : `${ord.quantity} টি আইটেম`;
 
-        return `
-          <div class="p-4 rounded-2xl bg-[#130E1A] border gold-border space-y-3">
-            <!-- Header: Order Code + Status + COD/Prepaid -->
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <span class="font-mono-en font-extrabold text-xs text-[#C5A46D]">#${esc(ord.order_code)}</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${st.cls}">${st.txt}</span>
-              </div>
-              <span class="px-2.5 py-0.5 rounded-lg text-[11px] font-bold ${isCodDue ? 'bg-amber-500 text-[#17121F]' : 'bg-emerald-500/20 text-emerald-300'}">
-                ${isCodDue ? `💵 COD ₹${ord.total_amount}` : `✓ Prepaid ₹${ord.total_amount}`}
-              </span>
+      return `
+        <div class="p-3.5 rounded-2xl bg-[#130E1A] border gold-border space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-mono-en font-extrabold text-xs text-[#C5A46D]">#${esc(ord.order_code)}</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${st.cls}">${st.txt}</span>
             </div>
-
-            <!-- Customer Name, Phone & Location -->
-            <div class="space-y-1 text-xs">
-              <div class="flex items-center justify-between gap-2">
-                <strong class="text-sm text-white">${esc(ord.buyer_name)}</strong>
-                <span class="font-mono-en text-[#C5A46D] font-semibold">+91 ${esc(cleanPhone)}</span>
-              </div>
-              <p class="text-[#F1E9DF]/85 leading-relaxed">
-                📍 ${esc(fullAddr)}${ord.landmark ? ` <span class="text-[#F1E9DF]/60">(${esc(ord.landmark)})</span>` : ''}
-              </p>
-              <div class="text-[11px] text-[#F1E9DF]/60 truncate">📦 ${esc(itemsText)}</div>
-            </div>
-
-            <!-- Action Buttons: Direct Call + Map + Open/Update -->
-            <div class="grid grid-cols-12 gap-2 pt-1 text-xs">
-              <a href="tel:+91${esc(cleanPhone)}" class="col-span-4 py-2 rounded-xl bg-emerald-600 text-white font-bold text-center">
-                📞 কল
-              </a>
-              <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="col-span-4 py-2 rounded-xl bg-[#352343] border border-[#C5A46D]/35 text-[#C5A46D] font-bold text-center">
-                📍 ম্যাপ
-              </a>
-              <button type="button" onclick="selectOrderFromList('${esc(ord.order_code)}')" class="col-span-4 py-2 rounded-xl bg-[#C5A46D] text-[#17121F] font-extrabold text-center">
-                আপডেট →
-              </button>
-            </div>
+            <span class="px-2.5 py-0.5 rounded-lg text-[11px] font-bold ${isCodDue ? 'bg-amber-500 text-[#17121F]' : 'bg-emerald-500/20 text-emerald-300'}">
+              ${isCodDue ? `💵 COD ₹${ord.total_amount}` : `✓ Prepaid ₹${ord.total_amount}`}
+            </span>
           </div>
-        `;
-      }).join('');
+
+          <div class="space-y-1 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <strong class="text-sm text-white">${esc(ord.buyer_name)}</strong>
+              <span class="font-mono-en text-[#C5A46D] font-semibold">+91 ${esc(cleanPhone)}</span>
+            </div>
+            <p class="text-[#F1E9DF]/85 leading-relaxed">
+              📍 ${esc(fullAddr)}${ord.landmark ? ` <span class="text-[#F1E9DF]/60">(${esc(ord.landmark)})</span>` : ''}
+            </p>
+            <div class="text-[11px] text-[#F1E9DF]/60 truncate">📦 ${esc(itemsText)}</div>
+          </div>
+
+          <div class="grid grid-cols-12 gap-2 pt-1 text-xs">
+            <a href="tel:+91${esc(cleanPhone)}" class="col-span-4 py-2 rounded-xl bg-emerald-600 text-white font-bold text-center">
+              📞 কল
+            </a>
+            <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="col-span-4 py-2 rounded-xl bg-[#352343] border border-[#C5A46D]/35 text-[#C5A46D] font-bold text-center">
+              📍 ম্যাপ
+            </a>
+            <button type="button" onclick="selectOrderFromList('${esc(ord.order_code)}')" class="col-span-4 py-2 rounded-xl bg-[#C5A46D] text-[#17121F] font-extrabold text-center">
+              ${ord.delivery_status === 'delivered' ? 'দেখুন →' : 'OTP / আপডেট →'}
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAgentOrdersList() {
+      const box = document.getElementById('agent-orders-list-box');
+      const filtered = getFilteredOrdersForView();
+
+      if (filtered.length === 0) {
+        box.innerHTML = `<div class="p-6 rounded-2xl bg-[#130E1A] border gold-border text-center text-xs text-[#F1E9DF]/60">এই তালিকায় কোনো অর্ডার নেই।</div>`;
+        return;
+      }
+
+      if (!groupByPincode) {
+        box.innerHTML = filtered.map((ord) => _renderSingleOrderCardHtml(ord)).join('');
+        return;
+      }
+
+      // Group orders by 6-digit PIN Code
+      const groupsMap = {};
+      filtered.forEach((ord) => {
+        const pin = String(ord.pincode || '000000').trim();
+        if (!groupsMap[pin]) {
+          groupsMap[pin] = {
+            pincode: pin,
+            city: ord.city || '',
+            orders: [],
+            codTotal: 0
+          };
+        }
+        groupsMap[pin].orders.push(ord);
+        if (ord.payment_method === 'COD' && ord.payment_status !== 'cod_paid') {
+          groupsMap[pin].codTotal += Number(ord.total_amount || 0);
+        }
+      });
+
+      const pinGroups = Object.values(groupsMap).sort((a, b) => a.pincode.localeCompare(b.pincode));
+
+      box.innerHTML = pinGroups.map((grp) => `
+        <div class="rounded-2xl bg-[#352343]/25 border border-[#C5A46D]/40 overflow-hidden">
+          <!-- PIN Cluster Header + Open Full Route in Maps Button -->
+          <div class="p-3.5 bg-[#352343]/65 border-b border-[#C5A46D]/30 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-mono-en font-extrabold text-sm text-[#C5A46D]">📍 PIN: ${esc(grp.pincode)}</span>
+                <span class="px-2 py-0.5 rounded-full bg-[#130E1A] text-[#F1E9DF] text-[10px] font-bold">${grp.orders.length}টি পার্সেল</span>
+              </div>
+              <div class="text-[11px] text-[#F1E9DF]/75 mt-0.5">
+                ${esc(grp.city)}${grp.codTotal > 0 ? ` • <strong class="text-amber-300">মোট COD: ₹${grp.codTotal}</strong>` : ''}
+              </div>
+            </div>
+
+            <button type="button" onclick="openPinGroupRouteInMaps('${esc(grp.pincode)}')"
+              class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow inline-flex items-center gap-1.5 active:scale-95 transition">
+              🗺️ Open Full Route in Maps
+            </button>
+          </div>
+
+          <!-- Orders Inside This PIN Route -->
+          <div class="p-3 space-y-2.5">
+            ${grp.orders.map((ord) => _renderSingleOrderCardHtml(ord)).join('')}
+          </div>
+        </div>
+      `).join('');
     }
 
     function selectOrderFromList(orderCode) {
@@ -493,6 +605,7 @@
     function renderParcelCard(ord, scrollIntoView = true) {
       const card = document.getElementById('parcel-detail-card');
       card.classList.remove('hidden');
+      closeDeliveryOtpBox();
 
       document.getElementById('ord-code-display').textContent = `ORDER #${ord.order_code}`;
       document.getElementById('ord-status-badge').textContent = `বর্তমান স্ট্যাটাস: ${String(ord.delivery_status || '').toUpperCase()}`;
@@ -511,11 +624,11 @@
       if (ord.payment_method === 'COD' && ord.payment_status !== 'cod_paid') {
         payBanner.className = 'p-3.5 rounded-2xl text-center font-extrabold text-sm bg-amber-500 text-[#17121F]';
         payBanner.textContent = `💵 CASH ON DELIVERY — গ্রাহকের থেকে ₹${ord.total_amount} ক্যাশ নিন`;
-        deliveredBtn.textContent = `✅ ₹${ord.total_amount} ক্যাশ নিয়ে ডেলিভারি সম্পন্ন করুন`;
+        deliveredBtn.textContent = `✅ ₹${ord.total_amount} ক্যাশ ও OTP নিয়ে ডেলিভারি সম্পন্ন করুন`;
       } else {
         payBanner.className = 'p-3.5 rounded-2xl text-center font-bold text-xs bg-emerald-500/20 border border-emerald-400/40 text-emerald-200';
         payBanner.textContent = `✓ PREPAID PARCEL (₹${ord.total_amount}) — কোনো ক্যাশ নেবেন না`;
-        deliveredBtn.textContent = '✅ ডেলিভারি সম্পন্ন (Mark Delivered)';
+        deliveredBtn.textContent = '✅ OTP যাচাই করে ডেলিভারি সম্পন্ন করুন';
       }
 
       const cleanPhone = String(ord.phone || '').replace(/\D/g, '').slice(-10);
@@ -530,12 +643,51 @@
       }
     }
 
+    function openDeliveryOtpBox() {
+      if (!currentOrder) return;
+      const box = document.getElementById('otp-verify-box');
+      const reminder = document.getElementById('otp-cod-reminder');
+      const input = document.getElementById('delivery-otp-input');
+
+      const isCodDue = currentOrder.payment_method === 'COD' && currentOrder.payment_status !== 'cod_paid';
+      reminder.innerHTML = isCodDue
+        ? `গ্রাহক <strong>${esc(currentOrder.buyer_name)}</strong>-এর থেকে আগে <strong class="text-amber-300">₹${currentOrder.total_amount} ক্যাশ</strong> বুঝে নিন এবং তাঁর অর্ডার পেজে থাকা ৪ সংখ্যার OTP বসান।`
+        : `গ্রাহক <strong>${esc(currentOrder.buyer_name)}</strong>-এর অর্ডার পেজে থাকা ৪ সংখ্যার OTP বসিয়ে ডেলিভারি কনফার্ম করুন।`;
+
+      input.value = '';
+      box.classList.remove('hidden');
+      setTimeout(() => input.focus(), 80);
+    }
+
+    function closeDeliveryOtpBox() {
+      const box = document.getElementById('otp-verify-box');
+      if (box) box.classList.add('hidden');
+    }
+
+    async function confirmDeliveryWithOtp(e) {
+      e.preventDefault();
+      const otpVal = (document.getElementById('delivery-otp-input')?.value || '').trim();
+      if (otpVal.length !== 4) {
+        showDeliveryToast('সঠিক ৪ সংখ্যার OTP দিন।', 'error');
+        return;
+      }
+      const btn = document.getElementById('otp-confirm-submit-btn');
+      btn.disabled = true;
+      btn.textContent = 'OTP যাচাই হচ্ছে...';
+
+      await submitDeliveryStatus('delivered', '', otpVal);
+
+      btn.disabled = false;
+      btn.textContent = '✓ OTP যাচাই ও ডেলিভারি সম্পন্ন করুন';
+    }
+
     function closeSelectedParcelCard() {
       currentOrder = null;
+      closeDeliveryOtpBox();
       document.getElementById('parcel-detail-card').classList.add('hidden');
     }
 
-    async function submitDeliveryStatus(newStatus, customNote = '') {
+    async function submitDeliveryStatus(newStatus, customNote = '', otpCode = null) {
       if (!currentOrder) return;
       const hubVal = document.getElementById('hub-location-input').value.trim();
 
@@ -545,7 +697,8 @@
         p_new_status: newStatus,
         p_hub_name: hubVal,
         p_agent_name: agentSession.name,
-        p_note: customNote
+        p_note: customNote,
+        p_otp: otpCode
       });
 
       if (error) {
@@ -554,14 +707,20 @@
       }
 
       if (navigator.vibrate) navigator.vibrate([100, 60, 100]);
-      showDeliveryToast(`সফল! অর্ডার #${currentOrder.order_code} আপডেট হয়েছে।`, 'success');
+      closeDeliveryOtpBox();
+      showDeliveryToast(
+        newStatus === 'delivered'
+          ? `OTP Verified! অর্ডার #${currentOrder.order_code} সফলভাবে ডেলিভারি সম্পন্ন হয়েছে।`
+          : `সফল! অর্ডার #${currentOrder.order_code} আপডেট হয়েছে।`,
+        'success'
+      );
       await fetchAllOrdersForAgent(false);
     }
 
     function promptFailedAttempt() {
       const reason = prompt('ডেলিভারি না হওয়ার কারণ লিখুন (যেমন: ফোন ধরছেন না / বাড়ি বন্ধ):', 'গ্রাহক ফোনে সাড়া দেননি');
       if (reason !== null) {
-        submitDeliveryStatus('failed_attempt', reason);
+        submitDeliveryStatus('failed_attempt', reason, null);
       }
     }
 
