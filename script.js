@@ -9849,6 +9849,17 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
                         (ডেলিভারি: ${Number(ord.delivery_charge || 0) === 0 ? 'ফ্রি' : `₹${ord.delivery_charge}`})
                         • ${esc(ord.payment_method)} (${esc(ord.payment_status)})
                       </div>
+                      ${!isCancelled && ord.delivery_status !== 'delivered' && ord.delivery_otp ? `
+                        <div class="mt-2 inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/45">
+                          <span class="text-[11px] text-amber-200 font-semibold">ডেলিভারি OTP:</span>
+                          <span class="font-mono font-extrabold text-sm tracking-widest text-antiqueGold bg-midnight px-2.5 py-0.5 rounded-lg border border-antiqueGold/45">${esc(ord.delivery_otp)}</span>
+                          <span class="text-[10px] text-ivory/65">(পার্সেল হাতে পেয়ে এজেন্টকে বলুন)</span>
+                        </div>
+                      ` : ord.delivery_status === 'delivered' ? `
+                        <div class="mt-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-[10px] text-emerald-300 font-semibold">
+                          ✓ OTP Verified Delivery
+                        </div>
+                      ` : ''}
                     </div>
 
                     <div class="text-right text-[11px] text-ivory/70 space-y-1.5">
