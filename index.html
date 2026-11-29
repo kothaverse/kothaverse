@@ -46,6 +46,9 @@
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <!-- Leaflet Interactive Map CDN (Free, No API Key Required) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="./script.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   
@@ -453,7 +456,22 @@ html.light .special-popup-card .rounded-full span.w-1\.5 {
   opacity: 0;
   transform: translateX(-50%) scale(0.6);
 }
-
+/* Flipkart-Style Tracking Map & Timeline */
+    .leaflet-pane, .leaflet-top, .leaflet-bottom { z-index: 10 !important; }
+    .kv-track-map { height: 220px; width: 100%; border-radius: 16px; overflow: hidden; }
+    @keyframes kvPulseRing {
+      0% { transform: scale(0.85); opacity: 0.85; }
+      70% { transform: scale(2.1); opacity: 0; }
+      100% { transform: scale(2.1); opacity: 0; }
+    }
+    .kv-step-pulse::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: 9999px;
+      background: rgba(16, 185, 129, 0.55);
+      animation: kvPulseRing 1.8s infinite ease-out;
+    }
 
   </style>
   
