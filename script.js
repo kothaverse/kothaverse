@@ -9483,28 +9483,178 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
   const root = document.getElementById(containerId);
   if (!root) return;
 
+  const esc = (str) => {
+    if (typeof escapeHtml === 'function') return escapeHtml(str ?? '');
+    return String(str ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  };
+
+  const steps = Array.isArray(typeof KV_DELIVERY_STEPS !== 'undefined' ? KV_DELIVERY_STEPS : null)
+    ? KV_DELIVERY_STEPS
+    : [
+        { key: 'placed', label: 'অর্ডার প্রাপ্ত' },
+        { key: 'confirmed', label: 'নিশ্চিত' },
+        { key: 'packed', label: 'প্যাক করা হয়েছে' },
+        { key: 'shipped', label: 'শিপড' },
+        { key: 'out_for_delivery', label: 'ডেলিভারির পথে' },
+        { key: 'delivered', label: 'ডেলিভারি সম্পন্ন' }
+      ];
+
   root.innerHTML = `<div class="py-6 text-center text-xs text-ivory/60 font-bengali">হার্ডকপি ও প্রোডাক্ট অর্ডার লোড হচ্ছে...</div>`;
-  const { orders, error, loggedOut } = await fetchMyPhysicalOrders();
 
-  if (loggedOut) {
+  try {
+    let uid = state?.user?.id || null;
+    if (!uid && typeof sb !== 'undefined') {
+      const { data: sessData } = await sb.auth.getSession();
+      uid = sessData?.session?.user?.id || null;
+    }
+
+    if (!uid) {
+      root.innerHTML = `
+        <div class="glass-panel rounded-3xl p-6 border border-antiqueGold/25 text-center space-y-3 font-bengali">
+          <p class="text-xs text-ivory/75">হার্ডকপি ও প্রোডাক্ট অর্ডার দেখতে প্রথমে লগইন করুন।</p>
+          <button type="button" onclick="if(typeof openAuthModal==='function') openAuthModal('login'); else if(typeof openModal==='function') openModal('auth-modal');" class="px-5 py-2 rounded-xl bg-antiqueGold text-midnight font-bold text-xs">লগইন করুন</button>
+        </div>
+      `;
+      return;
+    }
+
+    const { data, error } = await sb
+      .from('physical_orders')
+      .select('*')
+      .eq('user_id', uid)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      throw new Error(error.message || 'Database query failed');
+    }
+
+    const orders = Array.isArray(data) ? data : [];
+    if (typeof kvPhysicalState !== 'undefined') {
+      kvPhysicalState.myOrders = orders;
+    }
+
     root.innerHTML = `
-      <div class="glass-panel rounded-3xl p-6 border border-antiqueGold/25 text-center space-y-3 font-bengali">
-        <p class="text-xs text-ivory/75">হার্ডকপি ও প্রোডাক্ট অর্ডার দেখতে প্রথমে লগইন করুন।</p>
-        <button type="button" onclick="openAuthModal('login')" class="px-5 py-2 rounded-xl bg-antiqueGold text-midnight font-bold text-xs">লগইন করুন</button>
+      <div class="glass-panel rounded-3xl p-5 sm:p-8 border border-antiqueGold/30 space-y-5 font-bengali fade-in">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-lg sm:text-xl font-bold text-antiqueGold flex items-center gap-2">
+              <i data-lucide="truck" class="w-5 h-5"></i> হার্ডকপি বই ও প্রোডাক্ট ডেলিভারি ট্র্যাকিং
+            </h3>
+            <p class="text-xs text-ivory/65 mt-0.5">আপনার বুক করা সমস্ত ফিজিক্যাল প্রোডাক্টের লাইভ ডেলিভারি স্ট্যাটাস এখানে দেখুন।</p>
+          </div>
+          <button type="button" onclick="state.storeTab='physical'; renderCurrentRoute()" class="px-4 py-2 rounded-xl bg-deepPurple/60 border border-antiqueGold/30 text-antiqueGold text-xs font-semibold hover:bg-antiqueGold hover:text-midnight transition">
+            + নতুন প্রোডাক্ট দেখুন
+          </button>
+        </div>
+
+        ${orders.length === 0 ? `
+          <div class="p-8 rounded-2xl bg-midnight/60 border border-antiqueGold/15 text-center text-xs text-ivory/60">
+            আপনার এখনো কোনো হার্ডকপি বই বা প্রোডাক্ট অর্ডার নেই।
+          </div>
+        ` : `
+          <div class="space-y-4">
+            ${orders.map((ord) => {
+              const isCancelled = ord.delivery_status === 'cancelled';
+              const canCancel = ['placed', 'confirmed', 'packed'].includes(ord.delivery_status);
+              const currentIdx = steps.findIndex((s) => s.key === ord.delivery_status);
+              const itemsList = Array.isArray(ord.items) && ord.items.length > 0
+                ? ord.items
+                : [{ title: ord.product_title, quantity: ord.quantity, unit_price: ord.unit_price, image_url: ord.product_image }];
+
+              return `
+                <div class="p-4 sm:p-5 rounded-2xl bg-midnight/75 border border-antiqueGold/20 space-y-4">
+                  <div class="flex flex-wrap items-start justify-between gap-3 border-b border-antiqueGold/15 pb-3">
+                    <div>
+                      <div class="text-xs font-mono text-antiqueGold font-bold">অর্ডার #${esc(ord.order_code)}</div>
+                      <div class="text-[11px] text-ivory/65 mt-0.5">
+                        মোট প্রদেয়: <strong class="text-antiqueGold font-mono">₹${ord.total_amount}</strong>
+                        (ডেলিভারি: ${Number(ord.delivery_charge || 0) === 0 ? 'ফ্রি' : `₹${ord.delivery_charge}`})
+                        • ${esc(ord.payment_method)} (${esc(ord.payment_status)})
+                      </div>
+                    </div>
+
+                    <div class="text-right text-[11px] text-ivory/65 space-y-1.5">
+                      <div>${new Date(ord.created_at).toLocaleDateString('bn-IN')}</div>
+                      ${ord.expected_delivery ? `<div class="text-emerald-300 font-semibold">সম্ভাব্য ডেলিভারি: ${esc(ord.expected_delivery)}</div>` : ''}
+                      <div class="flex flex-wrap justify-end gap-2 pt-1">
+                        <button type="button" onclick="downloadKvPhysicalInvoice('${ord.id}', 'buyer')"
+                          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-antiqueGold text-midnight font-bold text-[11px] shadow-gold hover:opacity-90 transition">
+                          <i data-lucide="file-text" class="w-3.5 h-3.5"></i> PDF ইনভয়েস
+                        </button>
+                        ${canCancel ? `
+                          <button type="button" onclick="openKvCancelOrderModal('${ord.id}', '${esc(ord.order_code)}', '${esc(ord.payment_method)}')"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/15 border border-red-400/40 text-red-300 hover:bg-red-500 hover:text-white font-semibold text-[11px] transition">
+                            <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> অর্ডার বাতিল
+                          </button>
+                        ` : ''}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="space-y-2">
+                    ${itemsList.map((it) => `
+                      <div class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-deepPurple/25 border border-antiqueGold/10 text-xs">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          <img src="${esc(it.image_url || 'https://placehold.co/60x60/352343/C5A46D?text=KV')}" class="w-10 h-10 rounded-lg object-cover border border-antiqueGold/20 shrink-0" />
+                          <div class="min-w-0">
+                            <div class="font-semibold text-ivory truncate">${esc(it.title)}</div>
+                            <div class="text-[11px] text-ivory/60 font-mono">₹${Number(it.unit_price || 0)} × ${Number(it.quantity || 1)}</div>
+                          </div>
+                        </div>
+                        <div class="font-mono font-bold text-antiqueGold shrink-0">₹${Number(it.line_total ?? (Number(it.unit_price || 0) * Number(it.quantity || 1)))}</div>
+                      </div>
+                    `).join('')}
+                  </div>
+
+                  ${isCancelled ? `
+                    <div class="p-3 rounded-xl bg-red-500/15 border border-red-400/35 text-xs text-red-300">
+                      এই অর্ডারটি বাতিল করা হয়েছে। ${ord.admin_note ? `কারণ: ${esc(ord.admin_note)}` : ''}
+                    </div>
+                  ` : `
+                    <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+                      ${steps.map((st, idx) => {
+                        const done = idx <= currentIdx;
+                        return `
+                          <div class="p-2 rounded-xl border text-[10px] ${done ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 font-bold' : 'bg-deepPurple/25 border-ivory/10 text-ivory/40'}">
+                            <div>${done ? '✓' : idx + 1}</div>
+                            <div class="mt-0.5">${st.label}</div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  `}
+
+                  ${ord.courier_name || ord.tracking_number ? `
+                    <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-deepPurple/40 border border-antiqueGold/20 text-xs">
+                      <div>
+                        <span class="text-ivory/65">কুরিয়ার:</span> <strong class="text-ivory">${esc(ord.courier_name || 'নির্ধারিত হচ্ছে')}</strong>
+                        ${ord.tracking_number ? `<span class="mx-2 text-ivory/30">|</span> <span class="text-ivory/65">ট্র্যাকিং ID:</span> <strong class="font-mono text-antiqueGold">${esc(ord.tracking_number)}</strong>` : ''}
+                      </div>
+                      <div class="flex items-center gap-2">
+                        ${ord.tracking_number ? `<button type="button" onclick="navigator.clipboard?.writeText('${esc(ord.tracking_number)}'); showToast('ট্র্যাকিং আইডি কপি হয়েছে!', 'success')" class="px-2.5 py-1 rounded-lg bg-midnight border border-antiqueGold/30 text-[11px] text-antiqueGold">কপি</button>` : ''}
+                        ${ord.tracking_url ? `<a href="${esc(ord.tracking_url)}" target="_blank" rel="noopener noreferrer" class="px-3 py-1 rounded-lg bg-antiqueGold text-midnight font-bold text-[11px]">লাইভ ট্র্যাক করুন</a>` : ''}
+                      </div>
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `}
       </div>
     `;
-    return;
-  }
 
-  if (error) {
+    if (window.lucide) lucide.createIcons();
+  } catch (err) {
+    console.error('renderMyPhysicalOrdersSection error:', err);
     root.innerHTML = `
-      <div class="glass-panel rounded-3xl p-6 border border-red-400/40 text-xs text-red-300 font-bengali">
-        হার্ডকপি অর্ডার লোড ত্রুটি: ${_kvEsc(error)}
+      <div class="glass-panel rounded-3xl p-6 border border-red-400/40 space-y-3 font-bengali">
+        <div class="text-xs text-red-300">অর্ডার লোড হতে সমস্যা হয়েছে: ${esc(err?.message || err)}</div>
+        <button type="button" onclick="renderMyPhysicalOrdersSection('${containerId}')" class="px-4 py-1.5 rounded-xl bg-antiqueGold text-midnight font-bold text-xs">আবার চেষ্টা করুন</button>
       </div>
     `;
-    return;
   }
-
+}
   root.innerHTML = `
     <div class="glass-panel rounded-3xl p-5 sm:p-8 border border-antiqueGold/30 space-y-5 font-bengali fade-in">
       <div class="flex flex-wrap items-center justify-between gap-3">
