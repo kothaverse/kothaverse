@@ -9479,6 +9479,214 @@ async function renderPhysicalStoreSection(containerId = 'kv-physical-store-root'
 }
 
 // ---------- BUYER VIEW 2: SEPARATED ORDER TRACKING (FOR "আমার অর্ডার ও ট্র্যাকিং" TAB) ----------
+// =========================================================================
+// FLIPKART-STYLE LIVE ROUTE MAP & VERTICAL TRACKING TIMELINE ENGINE
+// =========================================================================
+const _kvMapInstances = {};
+const _kvGeoCache = {};
+
+// Dispatch Origin Hub (Kolkata / West Bengal Hub)
+const KV_ORIGIN_HUB = {
+  name: 'KothaVerse Dispatch Hub (Kolkata)',
+  lat: 22.5726,
+  lng: 88.3639
+};
+
+const KV_CITY_FALLBACK_COORDS = {
+  kolkata: [22.5726, 88.3639],
+  howrah: [22.5958, 88.2636],
+  medinipur: [22.4257, 87.3199],
+  'paschim medinipur': [22.4257, 87.3199],
+  'purba medinipur': [21.9373, 87.7763],
+  garhbeta: [22.8606, 87.3536],
+  kharagpur: [22.3460, 87.2320],
+  bardhaman: [23.2324, 87.8615],
+  durgapur: [23.5204, 87.3119],
+  asansol: [23.6889, 86.9661],
+  siliguri: [26.7271, 88.3953],
+  hooghly: [22.8963, 88.2461],
+  nadia: [23.4710, 88.5565],
+  murshidabad: [24.1759, 88.2802],
+  bankura: [23.2313, 87.0784],
+  purulia: [23.3322, 86.3616],
+  birbhum: [23.8402, 87.6186],
+  malda: [25.0108, 88.1411],
+  delhi: [28.6139, 77.2090],
+  mumbai: [19.0760, 72.8777],
+  bengaluru: [12.9716, 77.5946],
+  hyderabad: [17.3850, 78.4867],
+  chennai: [13.0827, 80.2707],
+  pune: [18.5204, 73.8567]
+};
+
+async function _kvResolveDestinationCoords(ord) {
+  const pin = String(ord.pincode || '').trim();
+  const cityKey = String(ord.city || '').trim().toLowerCase();
+  const cacheKey = `${pin}_${cityKey}`;
+  if (_kvGeoCache[cacheKey]) return _kvGeoCache[cacheKey];
+
+  // 1. Try OpenStreetMap Nominatim by Indian PIN code
+  try {
+    if (/^\d{6}$/.test(pin)) {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&postalcode=${pin}&limit=1`,
+        { headers: { Accept: 'application/json' } }
+      );
+      if (res.ok) {
+        const arr = await res.json();
+        if (arr?.[0]?.lat && arr?.[0]?.lon) {
+          const coords = {
+            lat: parseFloat(arr[0].lat),
+            lng: parseFloat(arr[0].lon),
+            label: `${ord.city || ''}, ${ord.state || ''} (${pin})`
+          };
+          _kvGeoCache[cacheKey] = coords;
+          return coords;
+        }
+      }
+    }
+  } catch {}
+
+  // 2. Fallback to known district/city coordinates
+  for (const [k, [lat, lng]] of Object.entries(KV_CITY_FALLBACK_COORDS)) {
+    if (cityKey.includes(k)) {
+      const coords = { lat, lng, label: `${ord.city}, ${ord.state} (${pin})` };
+      _kvGeoCache[cacheKey] = coords;
+      return coords;
+    }
+  }
+
+  // 3. Deterministic PIN offset fallback so route curve always renders cleanly
+  const pinNum = parseInt(pin.slice(-3) || '120', 10);
+  const coords = {
+    lat: 22.45 + ((pinNum % 60) - 30) * 0.015,
+    lng: 87.45 + ((pinNum % 50) - 25) * 0.018,
+    label: `${ord.city || 'Destination'} (${pin})`
+  };
+  _kvGeoCache[cacheKey] = coords;
+  return coords;
+}
+
+function _kvGetTransitProgress(status) {
+  const map = {
+    placed: 0.06,
+    confirmed: 0.18,
+    packed: 0.34,
+    shipped: 0.66,
+    out_for_delivery: 0.90,
+    delivered: 1.0,
+    cancelled: 0.0
+  };
+  return map[status] ?? 0.1;
+}
+
+async function initKvFlipkartTrackingMap(ord) {
+  const mapId = `kv-map-${ord.id}`;
+  const el = document.getElementById(mapId);
+  if (!el || !window.L) return;
+
+  if (_kvMapInstances[mapId]) {
+    try { _kvMapInstances[mapId].remove(); } catch {}
+    delete _kvMapInstances[mapId];
+  }
+
+  const dest = await _kvResolveDestinationCoords(ord);
+  const origin = KV_ORIGIN_HUB;
+  const progress = _kvGetTransitProgress(ord.delivery_status);
+
+  // Curved path points between Origin Hub and Customer PIN
+  const midLat = (origin.lat + dest.lat) / 2 + Math.abs(origin.lng - dest.lng) * 0.12;
+  const midLng = (origin.lng + dest.lng) / 2;
+
+  const curvePoints = [];
+  const totalSegments = 30;
+  for (let i = 0; i <= totalSegments; i++) {
+    const t = i / totalSegments;
+    const lat = (1 - t) * (1 - t) * origin.lat + 2 * (1 - t) * t * midLat + t * t * dest.lat;
+    const lng = (1 - t) * (1 - t) * origin.lng + 2 * (1 - t) * t * midLng + t * t * dest.lng;
+    curvePoints.push([lat, lng]);
+  }
+
+  const activeIndex = Math.min(totalSegments, Math.max(0, Math.round(progress * totalSegments)));
+  const completedPoints = curvePoints.slice(0, activeIndex + 1);
+  const currentPos = curvePoints[activeIndex];
+
+  const isLight = document.documentElement.classList.contains('light');
+  const tileUrl = isLight
+    ? 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+    : 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+
+  const map = L.map(mapId, {
+    zoomControl: true,
+    attributionControl: false,
+    scrollWheelZoom: false
+  });
+  _kvMapInstances[mapId] = map;
+
+  L.tileLayer(tileUrl, { maxZoom: 18 }).addTo(map);
+
+  // Full remaining route (dashed gold/slate)
+  L.polyline(curvePoints, {
+    color: isLight ? '#9CA3AF' : '#C5A46D',
+    weight: 3,
+    opacity: 0.45,
+    dashArray: '7, 7'
+  }).addTo(map);
+
+  // Completed route (solid Flipkart emerald green)
+  if (ord.delivery_status !== 'cancelled' && completedPoints.length > 1) {
+    L.polyline(completedPoints, {
+      color: '#10B981',
+      weight: 4,
+      opacity: 0.95
+    }).addTo(map);
+  }
+
+  // Origin Hub Pin
+  const originIcon = L.divIcon({
+    className: '',
+    html: `<div style="width:26px;height:26px;border-radius:9999px;background:#17121F;border:2px solid #C5A46D;color:#C5A46D;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,0.45);">KV</div>`,
+    iconSize: [26, 26],
+    iconAnchor: [13, 13]
+  });
+  L.marker([origin.lat, origin.lng], { icon: originIcon })
+    .addTo(map)
+    .bindPopup(`<b>${origin.name}</b><br/>প্রেরণ কেন্দ্র`);
+
+  // Destination Customer Pin
+  const destIcon = L.divIcon({
+    className: '',
+    html: `<div style="width:28px;height:28px;border-radius:9999px;background:#10B981;border:2.5px solid #FFFFFF;color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 4px 14px rgba(16,185,129,0.55);">🏠</div>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14]
+  });
+  L.marker([dest.lat, dest.lng], { icon: destIcon })
+    .addTo(map)
+    .bindPopup(`<b>ডেলিভারি ঠিকানা</b><br/>${dest.label}`);
+
+  // Live Moving Courier Marker (when in transit)
+  if (!['cancelled', 'delivered'].includes(ord.delivery_status)) {
+    const hubText = ord.current_hub || (ord.delivery_status === 'out_for_delivery' ? `${ord.city} ডেলিভারি হাব` : 'পার্সেল যাত্রাপথে');
+    const truckIcon = L.divIcon({
+      className: '',
+      html: `<div style="width:32px;height:32px;border-radius:9999px;background:#F59E0B;border:2.5px solid #17121F;color:#17121F;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 0 16px rgba(245,158,11,0.75);">🚚</div>`,
+      iconSize: [32, 32],
+      iconAnchor: [16, 16]
+    });
+    L.marker(currentPos, { icon: truckIcon })
+      .addTo(map)
+      .bindPopup(`<b>বর্তমান অবস্থান:</b><br/>${hubText}`);
+  }
+
+  const bounds = L.latLngBounds([
+    [origin.lat, origin.lng],
+    [dest.lat, dest.lng],
+    currentPos
+  ]);
+  map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
+}
+
+// ---------- BUYER VIEW 2: FLIPKART-STYLE TRACKING PAGE ----------
 async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-root') {
   const root = document.getElementById(containerId);
   if (!root) return;
@@ -9487,17 +9695,6 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
     if (typeof escapeHtml === 'function') return escapeHtml(str ?? '');
     return String(str ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   };
-
-  const steps = Array.isArray(typeof KV_DELIVERY_STEPS !== 'undefined' ? KV_DELIVERY_STEPS : null)
-    ? KV_DELIVERY_STEPS
-    : [
-        { key: 'placed', label: 'অর্ডার প্রাপ্ত' },
-        { key: 'confirmed', label: 'নিশ্চিত' },
-        { key: 'packed', label: 'প্যাক করা হয়েছে' },
-        { key: 'shipped', label: 'শিপড' },
-        { key: 'out_for_delivery', label: 'ডেলিভারির পথে' },
-        { key: 'delivered', label: 'ডেলিভারি সম্পন্ন' }
-      ];
 
   root.innerHTML = `<div class="py-6 text-center text-xs text-ivory/60 font-bengali">হার্ডকপি ও প্রোডাক্ট অর্ডার লোড হচ্ছে...</div>`;
 
@@ -9524,23 +9721,52 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
       .eq('user_id', uid)
       .order('created_at', { ascending: false });
 
-    if (error) {
-      throw new Error(error.message || 'Database query failed');
-    }
+    if (error) throw new Error(error.message || 'Database query failed');
 
     const orders = Array.isArray(data) ? data : [];
-    if (typeof kvPhysicalState !== 'undefined') {
-      kvPhysicalState.myOrders = orders;
-    }
+    if (typeof kvPhysicalState !== 'undefined') kvPhysicalState.myOrders = orders;
+
+    const flipkartStages = [
+      {
+        key: 'placed',
+        title: 'অর্ডার গৃহীত হয়েছে (Order Placed)',
+        desc: 'আপনার অর্ডারটি KothaVerse সিস্টেমে নথিভুক্ত হয়েছে।'
+      },
+      {
+        key: 'confirmed',
+        title: 'অর্ডার নিশ্চিত করা হয়েছে (Confirmed)',
+        desc: 'পেমেন্ট ও স্টক যাচাই সম্পন্ন হয়েছে।'
+      },
+      {
+        key: 'packed',
+        title: 'পার্সেল প্যাক করা হয়েছে (Packed)',
+        desc: 'KothaVerse Hub-এ আপনার বই/প্রোডাক্ট সুরক্ষিতভাবে প্যাক করা হয়েছে।'
+      },
+      {
+        key: 'shipped',
+        title: 'কুরিয়ারে পাঠানো হয়েছে (Shipped)',
+        desc: 'পার্সেলটি ডেলিভারি পার্টনারের কাছে হস্তান্তর করা হয়েছে।'
+      },
+      {
+        key: 'out_for_delivery',
+        title: 'ডেলিভারির জন্য বেরিয়েছে (Out for Delivery)',
+        desc: 'ডেলিভারি এজেন্ট আজ আপনার ঠিকানায় পার্সেল পৌঁছে দেবেন।'
+      },
+      {
+        key: 'delivered',
+        title: 'ডেলিভারি সম্পন্ন (Delivered)',
+        desc: 'পার্সেলটি সফলভাবে আপনার ঠিকানায় পৌঁছে দেওয়া হয়েছে।'
+      }
+    ];
 
     root.innerHTML = `
-      <div class="glass-panel rounded-3xl p-5 sm:p-8 border border-antiqueGold/30 space-y-5 font-bengali fade-in">
+      <div class="glass-panel rounded-3xl p-5 sm:p-8 border border-antiqueGold/30 space-y-6 font-bengali fade-in">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 class="text-lg sm:text-xl font-bold text-antiqueGold flex items-center gap-2">
-              <i data-lucide="truck" class="w-5 h-5"></i> হার্ডকপি বই ও প্রোডাক্ট ডেলিভারি ট্র্যাকিং
+              <i data-lucide="map-pin" class="w-5 h-5"></i> লাইভ ডেলিভারি ম্যাপ ও অর্ডার ট্র্যাকিং
             </h3>
-            <p class="text-xs text-ivory/65 mt-0.5">আপনার বুক করা সমস্ত ফিজিক্যাল প্রোডাক্টের লাইভ ডেলিভারি স্ট্যাটাস এখানে দেখুন।</p>
+            <p class="text-xs text-ivory/65 mt-0.5">আপনার পার্সেলের লাইভ রুট ম্যাপ এবং প্রতিটি ধাপের আপডেট দেখুন।</p>
           </div>
           <button type="button" onclick="state.storeTab='physical'; renderCurrentRoute()" class="px-4 py-2 rounded-xl bg-deepPurple/60 border border-antiqueGold/30 text-antiqueGold text-xs font-semibold hover:bg-antiqueGold hover:text-midnight transition">
             + নতুন প্রোডাক্ট দেখুন
@@ -9552,30 +9778,47 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
             আপনার এখনো কোনো হার্ডকপি বই বা প্রোডাক্ট অর্ডার নেই।
           </div>
         ` : `
-          <div class="space-y-4">
+          <div class="space-y-6">
             ${orders.map((ord) => {
               const isCancelled = ord.delivery_status === 'cancelled';
               const canCancel = ['placed', 'confirmed', 'packed'].includes(ord.delivery_status);
-              const currentIdx = steps.findIndex((s) => s.key === ord.delivery_status);
+              const currentIdx = flipkartStages.findIndex((s) => s.key === ord.delivery_status);
+              const historyArr = Array.isArray(ord.tracking_history) ? ord.tracking_history : [];
+
               const itemsList = Array.isArray(ord.items) && ord.items.length > 0
                 ? ord.items
                 : [{ title: ord.product_title, quantity: ord.quantity, unit_price: ord.unit_price, image_url: ord.product_image }];
 
+              const currentHubLabel = ord.current_hub
+                || (ord.delivery_status === 'delivered'
+                  ? `${ord.city}, ${ord.pincode} (Delivered)`
+                  : ord.delivery_status === 'out_for_delivery'
+                    ? `${ord.city} Local Delivery Hub`
+                    : ord.delivery_status === 'shipped'
+                      ? `${ord.courier_name || 'Courier'} Transit Hub → ${ord.city}`
+                      : 'KothaVerse Dispatch Hub');
+
               return `
-                <div class="p-4 sm:p-5 rounded-2xl bg-midnight/75 border border-antiqueGold/20 space-y-4">
-                  <div class="flex flex-wrap items-start justify-between gap-3 border-b border-antiqueGold/15 pb-3">
+                <div class="rounded-3xl bg-midnight/85 border border-antiqueGold/25 overflow-hidden shadow-card">
+                  <!-- Top Order Bar -->
+                  <div class="p-4 sm:p-5 bg-deepPurple/35 border-b border-antiqueGold/20 flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <div class="text-xs font-mono text-antiqueGold font-bold">অর্ডার #${esc(ord.order_code)}</div>
-                      <div class="text-[11px] text-ivory/65 mt-0.5">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-mono text-antiqueGold font-bold">অর্ডার #${esc(ord.order_code)}</span>
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isCancelled ? 'bg-red-500/20 text-red-300 border border-red-400/35' : ord.delivery_status === 'delivered' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35' : 'bg-amber-500/20 text-amber-200 border border-amber-400/35'}">
+                          ${isCancelled ? 'বাতিল (Cancelled)' : flipkartStages[Math.max(0, currentIdx)]?.title.split('(')[0]}
+                        </span>
+                      </div>
+                      <div class="text-[11px] text-ivory/70 mt-1">
                         মোট প্রদেয়: <strong class="text-antiqueGold font-mono">₹${ord.total_amount}</strong>
                         (ডেলিভারি: ${Number(ord.delivery_charge || 0) === 0 ? 'ফ্রি' : `₹${ord.delivery_charge}`})
                         • ${esc(ord.payment_method)} (${esc(ord.payment_status)})
                       </div>
                     </div>
 
-                    <div class="text-right text-[11px] text-ivory/65 space-y-1.5">
-                      <div>${new Date(ord.created_at).toLocaleDateString('bn-IN')}</div>
-                      ${ord.expected_delivery ? `<div class="text-emerald-300 font-semibold">সম্ভাব্য ডেলিভারি: ${esc(ord.expected_delivery)}</div>` : ''}
+                    <div class="text-right text-[11px] text-ivory/70 space-y-1.5">
+                      <div>তারিখ: ${new Date(ord.created_at).toLocaleDateString('bn-IN')}</div>
+                      ${ord.expected_delivery && !isCancelled ? `<div class="text-emerald-300 font-semibold">সম্ভাব্য ডেলিভারি: ${esc(ord.expected_delivery)}</div>` : ''}
                       <div class="flex flex-wrap justify-end gap-2 pt-1">
                         <button type="button" onclick="downloadKvPhysicalInvoice('${ord.id}', 'buyer')"
                           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-antiqueGold text-midnight font-bold text-[11px] shadow-gold hover:opacity-90 transition">
@@ -9591,51 +9834,110 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
                     </div>
                   </div>
 
-                  <div class="space-y-2">
-                    ${itemsList.map((it) => `
-                      <div class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-deepPurple/25 border border-antiqueGold/10 text-xs">
-                        <div class="flex items-center gap-2.5 min-w-0">
-                          <img src="${esc(it.image_url || 'https://placehold.co/60x60/352343/C5A46D?text=KV')}" class="w-10 h-10 rounded-lg object-cover border border-antiqueGold/20 shrink-0" />
-                          <div class="min-w-0">
-                            <div class="font-semibold text-ivory truncate">${esc(it.title)}</div>
-                            <div class="text-[11px] text-ivory/60 font-mono">₹${Number(it.unit_price || 0)} × ${Number(it.quantity || 1)}</div>
+                  <!-- Flipkart Split View: Left Live Route Map + Right Vertical Stepper -->
+                  <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    <!-- Left 6 Cols: Interactive Route Map & Hub Card -->
+                    <div class="lg:col-span-6 space-y-3">
+                      <div class="relative rounded-2xl border border-antiqueGold/30 overflow-hidden bg-midnight">
+                        <div id="kv-map-${ord.id}" class="kv-track-map"></div>
+                        <div class="px-3.5 py-2.5 bg-midnight/95 border-t border-antiqueGold/20 flex items-center justify-between gap-2 text-[11px]">
+                          <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-2.5 h-2.5 rounded-full ${isCancelled ? 'bg-red-500' : 'bg-emerald-400'} shrink-0"></span>
+                            <span class="truncate text-ivory/90 font-semibold">${esc(currentHubLabel)}</span>
                           </div>
+                          <span class="font-mono text-antiqueGold shrink-0">PIN: ${esc(ord.pincode)}</span>
                         </div>
-                        <div class="font-mono font-bold text-antiqueGold shrink-0">₹${Number(it.line_total ?? (Number(it.unit_price || 0) * Number(it.quantity || 1)))}</div>
                       </div>
-                    `).join('')}
+
+                      <!-- Delivery Address & Courier Box -->
+                      <div class="p-3.5 rounded-2xl bg-deepPurple/30 border border-antiqueGold/15 text-xs space-y-2">
+                        <div class="text-ivory/85">
+                          <span class="text-antiqueGold font-semibold">ডেলিভারি ঠিকানা:</span>
+                          ${esc(ord.buyer_name)} (${esc(ord.phone)}) — ${esc(ord.address_line)}, ${esc(ord.city)}, ${esc(ord.state)} - <strong class="font-mono">${esc(ord.pincode)}</strong>
+                        </div>
+                        ${ord.courier_name || ord.tracking_number ? `
+                          <div class="pt-2 border-t border-antiqueGold/15 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span class="text-ivory/60">কুরিয়ার:</span> <strong class="text-ivory">${esc(ord.courier_name || 'নির্ধারিত হচ্ছে')}</strong>
+                              ${ord.tracking_number ? `<span class="mx-1.5 text-ivory/30">|</span> <span class="font-mono text-antiqueGold">${esc(ord.tracking_number)}</span>` : ''}
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                              ${ord.tracking_number ? `<button type="button" onclick="navigator.clipboard?.writeText('${esc(ord.tracking_number)}'); showToast('ট্র্যাকিং আইডি কপি হয়েছে!', 'success')" class="px-2.5 py-1 rounded-lg bg-midnight border border-antiqueGold/30 text-[11px] text-antiqueGold">কপি</button>` : ''}
+                              ${ord.tracking_url ? `<a href="${esc(ord.tracking_url)}" target="_blank" rel="noopener noreferrer" class="px-3 py-1 rounded-lg bg-antiqueGold text-midnight font-bold text-[11px]">কুরিয়ার সাইট ↗</a>` : ''}
+                            </div>
+                          </div>
+                        ` : ''}
+                      </div>
+                    </div>
+
+                    <!-- Right 6 Cols: Flipkart Vertical Timeline -->
+                    <div class="lg:col-span-6 p-4 rounded-2xl bg-deepPurple/20 border border-antiqueGold/20">
+                      <div class="text-xs font-bold text-antiqueGold uppercase tracking-wider mb-3">শিপমেন্ট টাইমলাইন</div>
+
+                      ${isCancelled ? `
+                        <div class="p-4 rounded-xl bg-red-500/15 border border-red-400/35 text-xs text-red-200 space-y-1">
+                          <div class="font-bold">অর্ডারটি বাতিল করা হয়েছে</div>
+                          <div>${esc(ord.admin_note || 'ক্রেতা বা অ্যাডমিন কর্তৃক বাতিল।')}</div>
+                        </div>
+                      ` : `
+                        <div class="relative pl-6 space-y-4">
+                          ${flipkartStages.map((st, idx) => {
+                            const isCompleted = idx <= currentIdx;
+                            const isCurrent = idx === currentIdx && ord.delivery_status !== 'delivered';
+                            const isLast = idx === flipkartStages.length - 1;
+                            const logEntry = [...historyArr].reverse().find((h) => h.status === st.key);
+                            const timeLabel = logEntry?.at
+                              ? new Date(logEntry.at).toLocaleString('bn-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                              : idx === 0
+                                ? new Date(ord.created_at).toLocaleString('bn-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                                : '';
+
+                            return `
+                              <div class="relative">
+                                ${!isLast ? `
+                                  <span class="absolute -left-[17px] top-4 bottom-[-20px] w-[2.5px] ${idx < currentIdx ? 'bg-emerald-400' : 'bg-ivory/15'}"></span>
+                                ` : ''}
+
+                                <span class="absolute -left-[22px] top-1 w-3.5 h-3.5 rounded-full flex items-center justify-center ${isCurrent ? 'kv-step-pulse bg-emerald-400 ring-4 ring-emerald-400/25' : isCompleted ? 'bg-emerald-500 text-midnight' : 'bg-midnight border-2 border-ivory/25'}">
+                                  ${isCompleted && !isCurrent ? '<span class="text-[8px] font-black text-midnight">✓</span>' : ''}
+                                </span>
+
+                                <div class="${isCompleted ? 'opacity-100' : 'opacity-45'}">
+                                  <div class="flex flex-wrap items-center justify-between gap-1">
+                                    <span class="text-xs font-bold ${isCurrent ? 'text-emerald-300' : isCompleted ? 'text-ivory' : 'text-ivory/65'}">
+                                      ${st.title}
+                                    </span>
+                                    ${timeLabel ? `<span class="text-[10px] font-mono text-antiqueGold">${timeLabel}</span>` : ''}
+                                  </div>
+                                  <p class="text-[11px] text-ivory/65 mt-0.5 leading-relaxed">
+                                    ${logEntry?.hub ? `<strong class="text-emerald-300/90">[${esc(logEntry.hub)}]</strong> — ` : ''}${st.desc}
+                                  </p>
+                                </div>
+                              </div>
+                            `;
+                          }).join('')}
+                        </div>
+                      `}
+                    </div>
                   </div>
 
-                  ${isCancelled ? `
-                    <div class="p-3 rounded-xl bg-red-500/15 border border-red-400/35 text-xs text-red-300">
-                      এই অর্ডারটি বাতিল করা হয়েছে। ${ord.admin_note ? `কারণ: ${esc(ord.admin_note)}` : ''}
-                    </div>
-                  ` : `
-                    <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
-                      ${steps.map((st, idx) => {
-                        const done = idx <= currentIdx;
-                        return `
-                          <div class="p-2 rounded-xl border text-[10px] ${done ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 font-bold' : 'bg-deepPurple/25 border-ivory/10 text-ivory/40'}">
-                            <div>${done ? '✓' : idx + 1}</div>
-                            <div class="mt-0.5">${st.label}</div>
+                  <!-- Ordered Items Strip -->
+                  <div class="px-4 sm:px-5 pb-4 sm:pb-5">
+                    <div class="space-y-2 pt-3 border-t border-antiqueGold/15">
+                      ${itemsList.map((it) => `
+                        <div class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-deepPurple/25 border border-antiqueGold/10 text-xs">
+                          <div class="flex items-center gap-2.5 min-w-0">
+                            <img src="${esc(it.image_url || 'https://placehold.co/60x60/352343/C5A46D?text=KV')}" class="w-10 h-10 rounded-lg object-cover border border-antiqueGold/20 shrink-0" />
+                            <div class="min-w-0">
+                              <div class="font-semibold text-ivory truncate">${esc(it.title)}</div>
+                              <div class="text-[11px] text-ivory/60 font-mono">₹${Number(it.unit_price || 0)} × ${Number(it.quantity || 1)}</div>
+                            </div>
                           </div>
-                        `;
-                      }).join('')}
+                          <div class="font-mono font-bold text-antiqueGold shrink-0">₹${Number(it.line_total ?? (Number(it.unit_price || 0) * Number(it.quantity || 1)))}</div>
+                        </div>
+                      `).join('')}
                     </div>
-                  `}
-
-                  ${ord.courier_name || ord.tracking_number ? `
-                    <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-deepPurple/40 border border-antiqueGold/20 text-xs">
-                      <div>
-                        <span class="text-ivory/65">কুরিয়ার:</span> <strong class="text-ivory">${esc(ord.courier_name || 'নির্ধারিত হচ্ছে')}</strong>
-                        ${ord.tracking_number ? `<span class="mx-2 text-ivory/30">|</span> <span class="text-ivory/65">ট্র্যাকিং ID:</span> <strong class="font-mono text-antiqueGold">${esc(ord.tracking_number)}</strong>` : ''}
-                      </div>
-                      <div class="flex items-center gap-2">
-                        ${ord.tracking_number ? `<button type="button" onclick="navigator.clipboard?.writeText('${esc(ord.tracking_number)}'); showToast('ট্র্যাকিং আইডি কপি হয়েছে!', 'success')" class="px-2.5 py-1 rounded-lg bg-midnight border border-antiqueGold/30 text-[11px] text-antiqueGold">কপি</button>` : ''}
-                        ${ord.tracking_url ? `<a href="${esc(ord.tracking_url)}" target="_blank" rel="noopener noreferrer" class="px-3 py-1 rounded-lg bg-antiqueGold text-midnight font-bold text-[11px]">লাইভ ট্র্যাক করুন</a>` : ''}
-                      </div>
-                    </div>
-                  ` : ''}
+                  </div>
                 </div>
               `;
             }).join('')}
@@ -9645,6 +9947,11 @@ async function renderMyPhysicalOrdersSection(containerId = 'kv-physical-orders-r
     `;
 
     if (window.lucide) lucide.createIcons();
+
+    // Initialize Leaflet live route maps after DOM paint
+    setTimeout(() => {
+      orders.forEach((ord) => initKvFlipkartTrackingMap(ord));
+    }, 60);
   } catch (err) {
     console.error('renderMyPhysicalOrdersSection error:', err);
     root.innerHTML = `
