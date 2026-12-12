@@ -3,7 +3,7 @@ const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './20261121_192551.png'
+  './Glossy ক2V Verse Emblem.png'
 ];
 
 self.addEventListener('install', (e) => {
@@ -57,8 +57,8 @@ self.addEventListener('push', (e) => {
   e.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: './20261121_192551.png',
-      badge: './20261121_192551.png',
+      icon: './Glossy ক2V Verse Emblem.png',
+      badge: './Glossy ক2V Verse Emblem.png',
       vibrate: [200, 100, 200],
       data: { url: data.url || './index.html' }
     })
