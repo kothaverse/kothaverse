@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://kothaverse.vercel.app/sitemap.xml
